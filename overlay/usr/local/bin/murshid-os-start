@@ -1,0 +1,99 @@
+#!/usr/bin/python3
+"""Start one Murshid window and use Hermes' own short-lived Webapp login in that tab."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+preboot = Path("/run/murshid-os-boot")
+runtime = preboot if preboot.is_dir() else Path(os.environ["XDG_RUNTIME_DIR"])
+os.umask(0o077)
+ticket = re.compile(r"http://127\.0\.0\.1:9120/webapp/launch#ticket=[a-zA-Z0-9_-]+")
+
+
+def login():
+    # The CLI owns configuration, gateway startup and login. Never log its output.
+    result = subprocess.run(
+        ["hermes", "-p", "default", "webapp", "--no-open"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+        timeout=150, text=True, errors="replace",
+    )
+    if result.returncode == 0:
+        for line in result.stdout.splitlines():
+            if ticket.fullmatch(line.strip()):
+                return line.strip()
+    return None
+
+
+def update(directory, script):
+    temp = directory / "status.next"
+    temp.write_text(script)
+    temp.replace(directory / "status.js")
+
+
+def refresh_label():
+    # Waybar can still be registering its handlers while Hermes is starting.
+    subprocess.run(["pkill", "-RTMIN+8", "--require-handler", "-u", str(os.getuid()), "-x", "waybar"], check=False)
+
+
+def show(page):
+    with (Path(os.environ["XDG_RUNTIME_DIR"]) / "browser.log").open("w") as log:
+        subprocess.Popen(["murshid-os-desktop", page.as_uri()], stdout=log, stderr=subprocess.STDOUT)
+
+
+def main():
+    prepare = sys.argv[1:] == ["--prepare"]
+    if runtime == preboot and not prepare:
+        # The boot service owns the short-lived ticket. Reuse its private page.
+        page = preboot / "welcome.html"
+        for _ in range(50):
+            if page.is_file() and not (preboot / "expired").exists():
+                show(page)
+                return
+            time.sleep(0.02)
+    lock = (runtime / "murshid-os-hermes.lock").open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+    directory = preboot if prepare else Path(tempfile.mkdtemp(prefix="murshid-os-", dir=runtime))
+    page = directory / "welcome.html"
+    update(directory, "")
+    shutil.copyfile("/usr/share/murshid-os/welcome.html", directory / "welcome.next")
+    (directory / "welcome.next").replace(page)
+    if not prepare:
+        show(page)
+    try:
+        refresh_label()
+        for attempt in range(3):
+            try:
+                url = login()
+            except (OSError, subprocess.TimeoutExpired):
+                url = None
+            if url:
+                # This script is private to the live user. No login URL on the command line.
+                update(directory, "location.replace(" + json.dumps(url) + ");")
+                break
+            update(directory, "retrying();")
+            time.sleep(3)
+        else:
+            update(directory, "failed();")
+            return
+    finally:
+        lock.close()
+        refresh_label()
+    # Remove the expired ticket. Going back to this page should not replay it.
+    time.sleep(65)
+    update(directory, "expired();")
+    if prepare:
+        (directory / "expired").touch()
+
+
+if __name__ == "__main__":
+    main()

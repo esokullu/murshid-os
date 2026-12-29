@@ -1,0 +1,7 @@
+NAME="Murshid OS"
+PRETTY_NAME="Murshid OS 0.1"
+ID=murshid-os
+ID_LIKE=debian
+VERSION="0.1 (Debian 13)"
+VERSION_ID="0.1"
+VERSION_CODENAME=trixie

@@ -1,0 +1,12 @@
+=== RUN   TestTightest
+--- PASS: TestTightest (0.00s)
+=== RUN   TestPlanLine
+--- PASS: TestPlanLine (0.00s)
+=== RUN   TestPlanLineSharedProvider
+--- PASS: TestPlanLineSharedProvider (0.00s)
+=== RUN   TestUsageLinePreservesScopedWindows
+--- PASS: TestUsageLinePreservesScopedWindows (0.00s)
+=== RUN   TestCompassItem
+--- PASS: TestCompassItem (0.00s)
+PASS
+ok  	github.com/esokullu/webbrain-systray/internal/app	0.858s

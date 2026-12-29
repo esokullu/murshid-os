@@ -1,0 +1,30 @@
+#!/bin/sh
+# Local smoke check. Avoid reading profile data, keys and launch links.
+set -eu
+fail() { printf 'FAIL   %s\n' "$1" >&2; exit 1; }
+assert() {
+    label=$1
+    shift
+    "$@" >/dev/null 2>&1 || fail "$label"
+    printf 'OK     %s\n' "$label"
+}
+assert 'Unprivileged desktop user' test "$(id -un)" = murshid-os
+assert 'Read-only live image' findmnt -n -M /run/live/rootfs/filesystem.squashfs -t squashfs -O ro
+assert 'RAM-backed writes' findmnt -n -M /run/live/overlay -t tmpfs
+assert 'Live upper directory' grep -q ' / overlay .*upperdir=/run/live/overlay/' /proc/mounts
+assert 'No active swap' test "$(wc -l </proc/swaps)" -eq 1
+for name in labwc waybar murshid; do
+    assert "$name" pgrep -u "$(id -u)" -x "$name"
+done
+export XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-/run/user/$(id -u)} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-wayland-0}
+pid=$(cat "$XDG_RUNTIME_DIR/murshid-os-desktop.pid")
+assert 'Supervised OS mode' grep -aFq -- '--murshid-os' "/proc/$pid/cmdline"
+assert 'Murshid OS desktop' wlrctl toplevel find app_id:murshid 'title:Murshid OS' state:unminimized state:unfullscreen
+assert 'One Companion process' test "$(pgrep -c -u "$(id -u)" -x webbrain-compan)" -eq 1
+assert 'Companion loopback service' curl -fsS --max-time 5 http://127.0.0.1:8327/
+assert 'Installed Hermes renderer' test -r /opt/hermes/apps/desktop/dist-webapp/index.html
+assert 'Bubblewrap namespace' bwrap --ro-bind / / --unshare-net --die-with-parent /usr/bin/true
+if [ "${1:-}" = --webapp ]; then
+    assert 'One local gateway' test "$(ss -Hltn 'sport = :9120' | wc -l)" -eq 1
+    assert 'Hermes on loopback' curl -fsS --max-time 10 http://127.0.0.1:9120/
+fi

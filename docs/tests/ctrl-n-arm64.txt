@@ -1,0 +1,22 @@
+aarch64
+UTM direct boot
+OK  One Hermes Webapp tab
+OK  One maximized Murshid desktop
+OK  Ctrl+N (1) visible and focused after 154 ms
+   Secondary window 1024 x 640 tabs 1
+   Secondary window 1024 x 640 tabs 2
+OK  Ctrl+T opened a tab in the floating window only
+   Secondary window 1024 x 640 tabs 1
+OK  Alt+F4 returned focus to the original desktop
+OK  Ctrl+N (2) visible and focused after 50 ms
+   Secondary window 1024 x 640 tabs 1
+OK  Alt+F4 returned focus to the original desktop
+OK  Ctrl+N (3) visible and focused after 74 ms
+   Secondary window 1024 x 640 tabs 1
+OK  Alt+F4 returned focus to the original desktop
+OK  Hermes stayed open in the maximized desktop
+OK  Ctrl+W on the last tab closed only the second window and restored desktop focus
+OK     Closing a floating window focuses the remaining terminal
+OK     Last floating window closed, focus returned to Murshid automatically
+OK     Floating terminal and return via Murshid OS logo
+OK     Desktop survives compositor minimize

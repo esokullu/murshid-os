@@ -1,0 +1,19 @@
+#!/bin/sh
+# Only Hermes handles the one-use login URL. Keep it out of session logs.
+runtime=$XDG_RUNTIME_DIR
+if [ -d /run/murshid-os-boot ]; then runtime=/run/murshid-os-boot; fi
+exec 9>"$runtime/murshid-os-hermes.lock"
+if [ "$1" = --status ]; then
+    if flock -n 9; then echo Hermes; else echo "Opening Hermes…"; fi
+    exit 0
+fi
+murshid-os-focus || :
+flock -n 9 || exit 0
+refresh_label() {
+    pkill -RTMIN+8 --require-handler -u "$(id -u)" -x waybar || :
+}
+refresh_label
+trap 'flock -u 9; refresh_label' EXIT
+if ! hermes -p default webapp >/dev/null 2>&1 9>&-; then
+    foot -T Hermes whiptail --title Hermes --msgbox "Could not open Hermes. Run hermes webapp in Terminal for details." 9 60
+fi

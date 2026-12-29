@@ -1,0 +1,63 @@
+# Murshid OS 0.1
+
+**Murshid masaüstüdür.** Canlı oturumu açtığında üstte sistem çubuğunu ve Murshid’de tek bir Hermes Webapp sekmesini görürsün. Ana pencere çalışma alanını doldurur. Terminal ve diğer pencereler üzerinde açılır.
+
+## x64 USB ve ARM64
+
+Bu depoda kaynaklar, yamalar ve [derleme betikleri](BUILD.md) bulunur. ISO ve UTM paketleri yerel derleme sırasında `output/` dizininde oluşturulur.
+
+- Intel ve AMD bilgisayarlar için `output/murshid-os-0.1-amd64.iso` hibrit bir USB kalıbıdır. USB’den başlatınca GRUB önce **Fast USB boot** seçeneğini dener. Donanım tanınmazsa yeniden başlatıp **Live session (Compatibility mode)** seçeneğini seçebilirsin. Fiziksel USB ve Secure Boot henüz sınanmadı.
+- Apple Silicon için `output/Murshid OS ARM64 Fast.utm` doğrudan çekirdekle açılır. Ayrı `output/murshid-os-0.1-arm64.iso` dosyası UEFI’li ARM64 sanal makineler içindir.
+
+## USB’den deneme
+
+1. Intel veya AMD bilgisayar için `amd64.iso` ile biten dosyayı seç. Derleme dizininde `(cd output && shasum -a 256 -c SHA256SUMS)` ile doğrula.
+2. Bir disk kalıbı yazma aracıyla ISO’yu doğrudan USB belleğe yaz. **Hedef bellekteki tüm veriler silinir.** Doğru sürücüyü seçtiğini kontrol et.
+3. Bilgisayarın açılış menüsünde USB belleği seç. GRUB’ın **Fast USB boot** seçeneğiyle başlamasını bekle.
+
+## Mac’te deneme
+
+Apple Silicon’da [UTM](https://getutm.app/) içinde **Murshid OS ARM64 Fast** makinesini başlat. İlk kez eklemek için `output/Murshid OS ARM64 Fast.utm` paketini aç. [Apple’ın donanım sanallaştırması](https://docs.getutm.app/settings-qemu/qemu/#use-hypervisor) ile Linux çekirdeği doğrudan başlar. Hermes ve masaüstü aynı anda yüklenir. Apple M4 Max’te x64 emülasyonu çalışmazken [Hermes kurulum ekranı](docs/tests/arm64-fast-hermes.png) üç denemede yaklaşık 10–11 saniyede göründü. [Derleme ve testler](BUILD.md).
+
+Fast paketinin tek blok aygıtı ISO’dan alınan salt okunur SquashFS dosyasıdır. İsteğe bağlı olarak ARM64 UEFI ve x64 BIOS için ayrı ISO test makineleri oluşturabilirsin. Hiçbirinde yazılabilir sistem diski, paylaşılan klasör veya paylaşılan pano yoktur. UEFI kullanan pakette firmware değişkenleri ayrı bir dosyada tutulur. UTM paketleri yerinde açtığı için dizini taşırsan paketi yeniden açman gerekebilir.
+
+1. Masaüstünde üst çubuk, ardından Murshid görünür. **Opening Hermes…** yazarken aynı sekmede yerel gateway beklenir. Apple Silicon üzerindeki x64 emülasyonunda ilk açılış birkaç dakika sürebilir.
+2. **Let’s set up your agent** ekranında sağlayıcı seçebilir veya **I'll choose a provider later** ile Webapp’i inceleyebilirsin. Canlı kalıba model, kullanıcı hesabı veya API anahtarı eklenmedi. Çevrimdışıyken yerel arayüz açılır. Çevrimiçi bir modelle sohbet için ağ ve sağlayıcı hesabı gerekir.
+3. Sağ üstteki güç düğmesine tıkla. Ok tuşlarıyla **Shut down** seçip Enter’a bas. Sonraki açılış yeni bir oturum oluşturur. UTM'de duraklatma, durum kaydetme veya anlık görüntüden dönme oturumu koruyabilir.
+
+| İşlem | Denetim |
+| --- | --- |
+| Varsayılan Hermes botunu yeniden aç | Üst çubukta **Hermes** veya Alt+H |
+| Profil seç | Pembe Companion simgesine sağ tıkla, **Hermes agents** altında profili seç |
+| Masaüstünü göster | Sol üstteki **Murshid OS** logosu veya Ctrl+Alt+B |
+| Gizlediğin pencereye geri dön | Alt+Tab |
+| Abonelik kotalarını gör | Üst çubuktaki pembe **WebBrain Companion** simgesine sağ tıkla |
+| Yeni tarayıcı penceresi aç | Ctrl+N |
+| Sekmeyi kapat | Ctrl+W. Ana pencerenin son sekmesi kapanırsa **New Tab** açılır. |
+| Terminal aç | **>_** veya Alt+T |
+| Ağ bağlantısını seç | Üst çubuktaki ağ göstergesi |
+| Sesi aç veya kapat | Hoparlöre tıkla. Ses seviyesini kaydırarak ayarla. |
+
+Mac’te Alt tuşu Option’dır. Ctrl+Alt+T ve Ctrl+Alt+H de tanımlı. UTM, Ctrl+Option birleşimini imleci yakalamak için kullanabilir.
+
+## Pencereler
+
+Öndeki pencereyi kapattığında klavye odağı sıradaki açık pencereye geçer. Son pencere de kapanınca Murshid yeniden klavye odağını alır. Örneğin Terminal’de `exit` yazdıktan sonra fareye dokunmadan Ctrl+T ile yeni sekme açabilirsin. Küçültülmüş pencereler gizli kalır.
+
+Ana pencerede küçültme, büyütme veya kapatma düğmeleri yoktur. Alt+F4 ana pencereyi kapatmaz. Logo diğer pencereleri küçültür, içeriklerini korur. Ek tarayıcı pencereleri normal pencere denetimlerini kullanır. Tarayıcı kapanırsa denetleyici yeniden başlatır. Oturum geri yükleme varsayılan olarak açıktır. Son kaydedilen sekmeler aynı açılışın RAM katmanından yüklenir.
+
+[Linux masaüstü yaması](browser/murshid-os.patch) yalnızca kalıbın içindeki uygulama arşivine uygulanır ve `--murshid-os` ile etkinleşir. Abonelik yüzdeleri Companion menüsünde kalır. Sistem çubuğundaki ses yüzdesi hoparlör seviyesidir.
+
+## İşleyiş
+
+- **Masaüstü** — labwc ve Wayland üzerinde serbest yerleşimli pencereler, Waybar, foot, NetworkManager ve PipeWire çalışır. Otomatik giriş yapılan `murshid-os` kullanıcısının yönetici yetkisi yoktur. [Oturum ayarları](overlay/etc/xdg/labwc/autostart) ilk açılışta klasik sekme düzenini seçer. Daha sonra bu düzeni Murshid ayarlarından değiştirebilirsin.
+- **Tarayıcı** — [Murshid 0.2.1](https://github.com/webbrain-one/webbrain/releases/tag/murshid-v0.2.1) iki mimaride de Blood ve WebBrain’i içerir. ARM64 için aynı uygulama kodu [yerelde paketlenir](scripts/murshid-arm64). Her iki makinede de çizim yazılımsaldır. Tarayıcı sandbox’ı ve Blood için Bubblewrap etkin kalır.
+- **Ajan** — [Hermes 1.1.2](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.2), Python ortamı ve önceden derlenmiş Webapp ISO’dadır. [Başlatıcı](overlay/usr/local/bin/murshid-os-start) varsayılan profili açar. Hermes’in oluşturduğu tek kullanımlık bağlantı, sadece oturum kullanıcısının okuyabildiği geçici dizinde aynı sekmeye iletilir. Gateway yalnızca sanal makine içindeki `127.0.0.1:9120` adresinde hizmet verir.
+- **Companion** — Hermes destekli `a76dc76940` derlemesi oturum başında başlar. Murshid de `MURSHID_COMPANION` ile aynı kopyaya yöneltilir. Companion profilleri Hermes CLI üzerinden alır. Profil seçimi Webapp’i açar. Murshid’in sekme okuma ve MCP eşleştirme izinleri ayrıca yönetilir.
+- **Canlı sistem** — Debian 13 tabanı salt okunur SquashFS kullanır. Yazılar RAM üzerinde OverlayFS katmanına gider. ISO’nun uyumluluk modu Debian live-boot kullanır. Kalıcı katman, takas ve hazırda bekletme hedeflenmez. [Derleme ve sınama](BUILD.md) adımları aynı dizindedir.
+
+## Sınırlar
+
+Makinenin tamamen kapanması yerel RAM oturumunu bitirir. Sağlayıcı geçmişi ve dış servislere gönderilen veriler o servislerin denetimindedir. UTM, Mac üzerinde bir pencere önizlemesi kaydedebilir. VM anlık görüntüleri, Mac işletim sistemi ve güvenilmeyen donanım bu korumanın dışındadır. Denemeler için QEMU Guest Agent kurulu. Ana makine bu kanal üzerinden sanal makineye komut gönderebilir. Aynı Linux kullanıcısıyla çalışan ve kabuk erişimi olan bir ajan da aynı kullanıcının yerel dosyalarına erişebilir.
+
+İlk prototip yerel Hermes, Murshid ve Companion akışını kapsar. Gerçek modelle yanıt, izinli MCP okuması, Blood ile uçtan uca sayfa okuma, Whisper, WebBrain Cloud ve fiziksel USB donanım sınamaları [sonraki denemelerdir](PROTOTIP.md).

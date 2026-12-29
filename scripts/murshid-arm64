@@ -1,0 +1,44 @@
+#!/bin/sh
+# Build a local ARM64 Debian package. Carry over the released JS, extension,
+# desktop integration and control scripts, never the amd64 runtime or helpers.
+set -eu
+test "$(dpkg --print-architecture)" = arm64
+cd /tmp
+test "$(dpkg-deb -f murshid.deb Architecture)" = amd64
+test "$(dpkg-deb -f murshid.deb Version)" = 0.2.1
+stage=$(mktemp -d)
+dpkg-deb -R murshid.deb "$stage/pkg"
+cd "$stage/pkg"
+mv opt/Murshid "$stage/upstream"
+app=opt/Murshid
+unzip -q /tmp/electron-linux-arm64.zip -d "$app"
+mv "$app/electron" "$app/murshid"
+mv "$app/resources/default_app.asar" "$stage/"
+for item in app.asar apparmor-profile extensions; do
+    cp -a "$stage/upstream/resources/$item" "$app/resources/"
+done
+mkdir "$app/resources/blood" "$app/resources/companion"
+tar -xzf /tmp/blood-arm64.tgz -C "$app/resources/blood" --strip-components=1
+install -m 755 /usr/local/bin/webbrain-companion "$app/resources/companion/webbrain-companion"
+chmod 755 "$app/resources/blood/bin/blood-browser" "$app/murshid" "$app/chrome_crashpad_handler"
+python3 - <<'PY'
+from pathlib import Path
+import json
+app = Path("opt/Murshid")
+assert json.loads((app / "resources/blood/package.json").read_text())["name"] == "@context-dot-dev/blood-browser-linux-arm64"
+native = set()
+for path in app.rglob("*"):
+    if not path.is_file():
+        continue
+    with path.open("rb") as f:
+        head = f.read(20)
+    if head.startswith(b"\x7fELF"):
+        if head[4:6] != b"\x02\x01" or int.from_bytes(head[18:20], "little") != 183:
+            raise SystemExit(f"Unexpected ELF architecture: {path}")
+        native.add(path.name)
+assert {"murshid", "chrome-sandbox", "blood-browser", "webbrain-companion"} <= native
+print("Checked ARM64 runtime and helpers:", sorted(native))
+PY
+sed -i -e 's/^Architecture: amd64$/Architecture: arm64/' -e 's/^Version: 0.2.1$/Version: 0.2.1+murshid-os1/' -e '/^Installed-Size:/d' DEBIAN/control
+find opt usr -type f -print0 | sort -z | xargs -0 md5sum >DEBIAN/md5sums
+dpkg-deb --root-owner-group -Zzstd -z3 --build . /tmp/murshid-arm64.deb

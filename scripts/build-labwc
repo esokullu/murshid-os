@@ -1,0 +1,23 @@
+#!/bin/sh
+# In a disposable, target-architecture Debian builder, separate from the live OS.
+set -eu
+export DEBIAN_FRONTEND=noninteractive
+version=0.8.3-1
+arch=$(dpkg --print-architecture)
+sed 's/^Types: deb$/Types: deb-src/' /etc/apt/sources.list.d/debian.sources |
+    sed '/^$/q' >/etc/apt/sources.list.d/labwc-src.sources
+apt-get -o Acquire::Retries=3 -qq update
+apt-get -o Acquire::Retries=3 -y --no-install-recommends build-dep "labwc=$version"
+work=$(mktemp -d)
+cd "$work"
+apt-get source --download-only "labwc=$version"
+sha256sum -c - <<'SUMS'
+746be2ff2d0c0c0b795c97fa24c7058f75586685c88a1194c243b6a846f938a5  labwc_0.8.3.orig.tar.gz
+52c46f0bf3b4b4186f3111b2a882fd1a0938d4e9995b3a1db1d941b28b32bc43  labwc_0.8.3-1.debian.tar.xz
+SUMS
+dpkg-source -x "labwc_$version.dsc" src
+cd src
+patch --batch --fuzz=0 -p1 </tmp/murshid-focus.patch
+sed -i "1s/($version)/($version+murshidos1)/" debian/changelog
+dpkg-buildpackage --build=binary --no-sign -j4
+cp "../labwc_${version}+murshidos1_${arch}.deb" /tmp/murshid-labwc.deb

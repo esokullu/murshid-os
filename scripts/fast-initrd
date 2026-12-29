@@ -1,0 +1,21 @@
+#!/bin/sh
+# Runs in a fresh Linux arm64 packer after extracting the verified live ISO.
+set -eu
+cd /
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+k=$(basename /rootfs/usr/lib/modules/*)
+case "$k" in *-arm64) ;; *) exit 1 ;; esac
+mkdir -p "$stage/bin" "$stage/modules" "$stage/dev" "$stage/proc" "$stage/sys" "$stage/run"
+cp /bin/busybox "$stage/bin/"
+cp /src/fast/init "$stage/init"
+for name in virtio_blk squashfs overlay; do
+    file=$(modinfo -b /rootfs -k "$k" -F filename "$name")
+    case "$file" in
+        *.ko.xz) xz -dc "$file" >"$stage/modules/$name.ko" ;;
+        *.ko) cp "$file" "$stage/modules/" ;;
+        *) echo "Unexpected kernel module $file" >&2; exit 1 ;;
+    esac
+done
+cd "$stage"
+find . -print0 | cpio --null -o --format=newc -R 0:0 >/live/fast.cpio

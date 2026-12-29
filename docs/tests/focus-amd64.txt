@@ -1,0 +1,15 @@
+x86_64
+UTM read-only Fast USB boot
+OK  One Hermes Webapp tab
+OK  One maximized Murshid desktop
+OK  Terminal exit restored focus without a click
+OK  Terminal alt-f4 restored focus without a click
+OK  Terminal ctrl-d restored focus without a click
+OK  Ctrl+T opened a tab after the last terminal closed
+OK  Previously minimized window stayed minimized
+OK     Closing a floating window focuses the remaining terminal
+OK     Last floating window closed, focus returned to Murshid automatically
+OK     Floating terminal and return via Murshid OS logo
+OK     Desktop survives compositor minimize
+OK  Terminal focus checks passed
+OBSERVED  On x64 emulation, Ctrl+N twice created new session records but no secondary window was visible to wlrctl.

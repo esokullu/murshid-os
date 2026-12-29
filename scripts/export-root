@@ -1,0 +1,28 @@
+#!/bin/sh
+# Run in the native-architecture ISO packer. Its stdin is docker export of the guest.
+set -eu
+mkdir /rootfs
+cd /rootfs
+tar xf - --numeric-owner --exclude='./.dockerenv' --exclude='.dockerenv' \
+  --exclude='tmp/*' --exclude='var/cache/apt/*' --exclude='var/lib/apt/lists/*' \
+  --exclude='var/log/*' --exclude='var/tmp/*' --exclude='root/*' --exclude='run/*' \
+  --exclude='opt/hermes/tests' --exclude='opt/hermes/website' --exclude='opt/hermes/contributors' \
+  --exclude='opt/hermes/.github' --exclude='opt/hermes/apps/desktop/node_modules'
+# The build container's identifiers and network files are not the live session's.
+: >etc/machine-id
+ln -sf /etc/machine-id var/lib/dbus/machine-id
+ln -sf /run/NetworkManager/resolv.conf etc/resolv.conf
+printf 'murshid-os\n' >etc/hostname
+printf '127.0.0.1 localhost\n127.0.1.1 murshid-os\n::1 localhost ip6-localhost ip6-loopback\n' >etc/hosts
+: >etc/fstab
+mkdir -p var/log/journal var/log/apt var/lib/apt/lists/partial var/cache/apt/archives/partial
+mkdir -p etc/systemd/system/getty.target.wants
+ln -sf /usr/lib/systemd/system/getty@.service etc/systemd/system/getty.target.wants/getty@tty1.service
+for unit in apt-daily.timer apt-daily-upgrade.timer hibernate.target hybrid-sleep.target suspend-then-hibernate.target NetworkManager-wait-online.service; do
+  ln -sf /dev/null "etc/systemd/system/$unit"
+done
+test -z "$(find home -name '.hermes' -o -name 'companion.json' -o -name 'Cookies')"
+test ! -e tmp/test-home
+test ! -e .dockerenv
+test -s "$(echo boot/initrd.img-*)"
+test -u opt/Murshid/chrome-sandbox

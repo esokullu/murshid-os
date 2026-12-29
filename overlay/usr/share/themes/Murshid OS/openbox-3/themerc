@@ -1,0 +1,10 @@
+border.width: 1
+padding.height: 5
+window.active.title.bg.color: #20212b
+window.inactive.title.bg.color: #191a23
+window.active.label.text.color: #f1f0f7
+window.inactive.label.text.color: #a5a4ae
+window.active.button.unpressed.image.color: #f1f0f7
+window.inactive.button.unpressed.image.color: #a5a4ae
+window.active.border.color: #494957
+window.inactive.border.color: #343442

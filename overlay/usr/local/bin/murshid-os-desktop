@@ -1,0 +1,30 @@
+#!/bin/sh
+# Only the autostart process supervises the desktop. URL handlers are one-shot.
+set -eu
+exec 9>"$XDG_RUNTIME_DIR/murshid-os-desktop.lock"
+flock -n 9 || exit 0
+pidfile="$XDG_RUNTIME_DIR/murshid-os-desktop.pid"
+# Wayland does not always notify Electron when the compositor minimizes
+# a surface. Wait for that event without a timer or a periodic process.
+(
+    while wlrctl toplevel waitfor app_id:murshid 'title:Murshid OS' state:minimized; do
+        wlrctl toplevel focus app_id:murshid 'title:Murshid OS' || :
+        sleep 0.15
+    done
+) 9>&- &
+watcher=$!
+trap 'kill "$watcher" 2>/dev/null || :; rm -f "$pidfile"' EXIT
+trap 'exit 0' INT TERM HUP
+delay=1
+while [ -S "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" ]; do
+    start=$(date +%s)
+    murshid-os-browser --profile-id=default "$@" 9>&- &
+    child=$!
+    echo "$child" >"$pidfile"
+    wait "$child" || :
+    # Let Murshid restore the RAM session. Never replay a one-use Hermes login.
+    set --
+    if [ "$(($(date +%s) - start))" -gt 15 ]; then delay=1; fi
+    sleep "$delay"
+    if [ "$delay" -lt 8 ]; then delay=$((delay * 2)); fi
+done

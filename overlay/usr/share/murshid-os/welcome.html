@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src file: 'unsafe-inline'">
+<meta name="referrer" content="no-referrer">
+<title>Opening Hermes</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:15px Inter,sans-serif;color:#fff7f4;background:#100f1a}
+body{margin:0;min-height:100svh;display:grid;grid-template-rows:1fr auto;isolation:isolate;overflow-x:hidden}
+.sky{position:fixed;z-index:-2;inset:0;background:
+ radial-gradient(ellipse 56% 42% at 50% 87%,#ffb679 0%,#de746d 22%,#8b526d 46%,transparent 87%),
+ radial-gradient(ellipse 110% 100% at 50% 90%,#624774 0%,#302741 50%,#171526 83%,#13111e 100%)}
+.sky:after{content:"";position:absolute;inset:77% -20% -30%;border-radius:50% 50% 0 0 / 38% 38% 0 0;background:radial-gradient(ellipse 42% 56% at 50% 0%,#5c3949,transparent 90%),linear-gradient(#201a30,#100f19 52%);border-top:1px solid #ffd0a8;box-shadow:0 -4px 27px #ffb2846b}
+
+main{margin:auto;text-align:center;width:min(90%,580px);padding:42px 0 11vh}
+svg{display:block;margin:auto}
+h1{font-size:clamp(48px,7vw,78px);line-height:1.15;font-weight:550;letter-spacing:-.065em;margin:12px 0 26px}
+p{font-weight:450;font-size:17px;color:#fff4ed;line-height:1.55;margin:10px auto}
+#loading{display:inline-block;width:14px;height:14px;border:2px solid #ffcfaa5e;border-top-color:#ffcfaa;border-radius:50%;margin-right:9px;vertical-align:-2px;animation:spin 1.3s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#loading{animation:none}}
+footer{text-align:center;padding:26px;color:#e7dfec;font-size:13px}
+</style>
+<div class="sky"></div><main>
+<svg width="50" height="40" viewBox="0 0 50 40" fill="#ffcfaa" aria-hidden="true"><path d="M6 23a19 19 0 0 1 38 0z"/><rect x="1" y="26" width="48" height="3" rx="1.5"/><rect x="8" y="32" width="34" height="2" rx="1"/><rect x="17" y="37" width="16" height="1.5" rx=".75"/></svg>
+
+<h1>Murshid OS</h1>
+<p role="status"><span id="loading"></span><span id="message">Opening Hermes…</span></p>
+</main>
+<footer>Live session &nbsp; · &nbsp; Local files and tabs clear on shutdown.</footer>
+<script>
+const label=document.getElementById('message');
+function finish(text){ clearInterval(timer); document.getElementById('loading').remove(); label.textContent=text; }
+function retrying(){label.textContent='Waiting for the local Hermes gateway…'}
+function failed(){finish('Hermes could not start. Choose Hermes in the top bar to try again.')}
+function expired(){finish('Choose Hermes in the top bar to open a fresh session.')}
+function poll(){
+  const status=document.createElement('script');
+  status.src='status.js?t='+Date.now();
+  status.onload=status.onerror=()=>status.remove();
+  document.head.appendChild(status);
+}
+const timer=setInterval(poll,900);
+poll();
+</script>
+</html>

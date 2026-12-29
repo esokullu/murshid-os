@@ -1,0 +1,24 @@
+<?xml version="1.0"?>
+<labwc_config>
+  <theme>
+    <name>Murshid OS</name>
+    <font><name>Inter</name><size>10</size></font>
+    <cornerRadius>9</cornerRadius>
+  </theme>
+  <keyboard>
+    <default/>
+    <!-- UTM reserves Ctrl+Option for pointing device capture. -->
+    <keybind key="A-t"><action name="Execute" command="foot"/></keybind>
+    <keybind key="A-h"><action name="Execute" command="murshid-os-hermes"/></keybind>
+    <keybind key="C-A-t"><action name="Execute" command="foot"/></keybind>
+    <keybind key="C-A-h"><action name="Execute" command="murshid-os-hermes"/></keybind>
+    <keybind key="C-A-b"><action name="Execute" command="murshid-os-focus"/></keybind>
+  </keyboard>
+  <mouse><default/></mouse>
+  <windowRules>
+    <windowRule title="Murshid OS" identifier="*urshid*" fixedPosition="yes" serverDecoration="no">
+      <action name="Maximize"/>
+      <action name="ToggleAlwaysOnBottom"/>
+    </windowRule>
+  </windowRules>
+</labwc_config>

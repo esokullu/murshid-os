@@ -1,0 +1,18 @@
+x86_64
+UTM read-only Fast USB boot
+OK  One Hermes Webapp tab
+OK  One maximized Murshid desktop
+UEFI firmware
+OK  Ctrl+N (1) visible and focused after 1656 ms
+   Secondary window 1024 x 640 tabs 1
+   Secondary window 1024 x 640 tabs 2
+OK  Ctrl+T opened a tab in the floating window only
+   Secondary window 1024 x 640 tabs 1
+OK  Alt+F4 returned focus to the original desktop
+OK  Ctrl+N (2) visible and focused after 800 ms
+   Secondary window 1024 x 640 tabs 1
+OK  Alt+F4 returned focus to the original desktop
+OK  Ctrl+N (3) visible and focused after 630 ms
+   Secondary window 1024 x 640 tabs 1
+OK  Alt+F4 returned focus to the original desktop
+OK  Hermes stayed open in the maximized desktop

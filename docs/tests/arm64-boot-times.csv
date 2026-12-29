@@ -1,0 +1,7 @@
+parallel_x64,run,labwc_seconds,murshid_seconds,gateway_seconds,webapp_seconds,setup_seconds
+no,1,4.11,4.86,8.47,9.85,10.61
+no,2,3.67,4.33,7.97,9.34,10.06
+no,3,3.65,3.97,7.98,9.32,10.03
+yes,1,4.15,4.97,15.37,16.38,20.54
+yes,2,4.87,5.73,15.88,16.78,19.71
+yes,3,4.90,6.27,16.30,17.65,20.13

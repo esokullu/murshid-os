@@ -1,0 +1,4 @@
+#!/bin/sh
+set -eu
+if [ -e /run/murshid-os-direct ] || grep -qw 'murshid-os.software' /proc/cmdline; then set -- --disable-gpu "$@"; fi
+exec /usr/bin/murshid --murshid-os --ozone-platform=wayland "$@"

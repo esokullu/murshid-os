@@ -1,0 +1,3 @@
+Boot 1 · guest agent ready after 25.2s
+PASS   BIOS CD Compatibility boot with live-boot and read-only /dev/sr0
+Verified guest after 26.2s in software emulation

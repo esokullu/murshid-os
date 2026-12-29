@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:; script-src 'unsafe-inline'; form-action https://duckduckgo.com">
+<title>Murshid OS</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Ccircle cx='10' cy='10' r='9' fill='%23ffbc91'/%3E%3Cpath d='M0 11h20' stroke='%23141222' stroke-width='3'/%3E%3C/svg%3E">
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;font:15px Inter,sans-serif;color:#fff7f4;background:#100f1a}
+body{margin:0;min-height:100svh;display:grid;grid-template-rows:1fr auto;isolation:isolate;overflow-x:hidden}
+.sky{position:fixed;z-index:-2;inset:0;background:
+ radial-gradient(ellipse 56% 42% at 50% 87%,#ffb679 0%,#de746d 22%,#8b526d 46%,transparent 87%),
+ radial-gradient(ellipse 110% 100% at 50% 90%,#624774 0%,#302741 50%,#171526 83%,#13111e 100%)}
+.sky:after{content:"";position:absolute;inset:77% -20% -30%;border-radius:50% 50% 0 0 / 38% 38% 0 0;background:radial-gradient(ellipse 42% 56% at 50% 0%,#5c3949,transparent 90%),linear-gradient(#201a30,#100f19 52%);border-top:1px solid #ffd0a8;box-shadow:0 -4px 27px #ffb2846b}
+main{margin:auto;text-align:center;width:min(90%,554px);padding:40px 0 9vh}
+svg{display:block;margin:auto}
+h1{font-size:clamp(50px,7.2vw,83px);line-height:1.13;font-weight:550;letter-spacing:-.065em;margin:12px 0 28px}
+form{display:flex;align-items:center;gap:14px;background:#1b1729db;border:1px solid #ffffff45;border-radius:45px;box-shadow:0 12px 32px #170d2530;padding:7px 8px 7px 21px}
+form:focus-within{border-color:#ffcfb499}
+input{width:100%;font:inherit;font-size:16px;outline:none;border:0;background:none;color:#fff}
+input::placeholder{color:#d3c9db}
+button{background:#ffd3ae;color:#331f2c;width:40px;height:40px;border:none;cursor:pointer;border-radius:50%;flex-shrink:0}
+button:hover{background:white}
+.shortcuts{display:flex;gap:26px;justify-content:center;font-size:13px;margin-top:25px;color:#fff7f4}
+kbd{font:inherit;font-size:12px;padding:3px 6px;border-radius:5px;background:#26193052;border:1px solid #fff4;margin-left:4px}
+footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:24px 32px;color:#e4dce9;font-size:12px}
+.status{display:flex;align-items:center;gap:9px}
+i{display:block;height:7px;width:7px;border-radius:50%;background:#92e6c2}
+.off i{background:#ffce97}
+@media(max-height:520px){main{padding:20px 0 6vh}h1{font-size:44px;margin:7px 0 16px}.shortcuts{margin-top:14px}footer{padding:14px}}
+</style>
+<div class="sky"></div>
+<main>
+<svg width="50" height="40" viewBox="0 0 50 40" fill="#ffcfaa" aria-hidden="true"><path d="M6 23a19 19 0 0 1 38 0z"/><rect x="1" y="26" width="48" height="3" rx="1.5"/><rect x="8" y="32" width="34" height="2" rx="1"/><rect x="17" y="37" width="16" height="1.5" rx=".75"/></svg>
+<h1>Murshid OS</h1>
+<form action="https://duckduckgo.com/" method="get" role="search">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#e5dce9" stroke-width="1.8" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+<input name="q" required autocomplete="off" aria-label="Search the web" placeholder="Search the web" autofocus>
+<button aria-label="Search"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h17m-7-7 7 7-7 7"/></svg></button>
+</form>
+<div class="shortcuts">
+<span>Hermes <kbd>Alt</kbd><kbd>H</kbd></span>
+<span>Terminal <kbd>Alt</kbd><kbd>T</kbd></span>
+</div>
+</main>
+<footer><div class="status"><i></i><span id="network"></span></div>
+<span>Local files and tabs clear on shutdown.</span><span>Live &nbsp; / &nbsp; 0.1</span></footer>
+<script>
+function networkStatus() {
+  document.body.classList.toggle('off', !navigator.onLine);
+  document.getElementById('network').textContent = navigator.onLine ? 'Network connected' : 'Offline';
+}
+window.addEventListener('online', networkStatus);
+window.addEventListener('offline', networkStatus);
+networkStatus();
+</script>
+</html>

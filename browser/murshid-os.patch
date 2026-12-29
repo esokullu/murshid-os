@@ -1,0 +1,259 @@
+--- a/app/commands.js
++++ b/app/commands.js
+@@ -64,7 +64,7 @@
+       if (url && /^https?:/i.test(url)) w.addTab({ url: `view-source:${url}`, after: tabOf(w) });
+     },
+     print: (w) => tabOf(w)?.wc.print(),
+-    fullscreen: (w) => w && w.win.setFullScreen(!w.win.isFullScreen()),
++    fullscreen: (w) => w && !w.desktop && w.win.setFullScreen(!w.win.isFullScreen()),
+     webBrain: (w) => w && !w.incognito && ctx.crx.togglePanelForActiveTab(w),
+     webBrainCommand: (w, name) => !w?.incognito && ctx.sendExtensionCommand(w, name),
+     toggleSidebar: (w) => {
+--- a/app/main.js
++++ b/app/main.js
+@@ -135,6 +135,7 @@
+ }
+ 
+ const ctx = {
++  osMode: process.platform === 'linux' && process.argv.includes('--murshid-os'),
+   ses: null,
+   uiPartition: undefined, // the browser chrome's session; undefined is the default session
+   adblock: null,
+@@ -198,7 +199,9 @@
+   },
+ 
+   createWindow({ url, empty = false, bounds, incognito = false, appMode = false, spaceId = null } = {}) {
+-    const w = new MurshidWindow(this, { bounds, incognito, appMode, spaceId });
++    const desktop = this.osMode && profiles.id === 'default' && !incognito && !appMode
++      && !this.windows.some(w => w.desktop);
++    const w = new MurshidWindow(this, { bounds, incognito, appMode, spaceId, desktop });
+     this.windows.push(w);
+     if (!incognito && !appMode) reopenProfile = true;
+     this.focusOrder.unshift(w);
+@@ -354,6 +357,7 @@
+     this.scheduleSessionSave();
+   },
+   quit() {
++    if (this.windows.some(w => w.desktop)) return;
+     this.quitting = true;
+     this.sessionStore?.flush(this.windows);
+     app.quit();
+@@ -519,7 +523,7 @@
+ 
+   ctx.mcp.sync();
+   ctx.companion.ensureRunning().catch(() => {});
+-  ctx.companion.startQuotaLoop();
++  if (!ctx.osMode) ctx.companion.startQuotaLoop();
+   if (app.isPackaged && ctx.settings.get('checkUpdates') !== false) ctx.updates.start();
+ 
+   app.on('activate', () => {
+@@ -1016,7 +1020,7 @@
+         popupDownloadsMenu(w, args[0] || { x: 0, y: 0 });
+         return null;
+       case 'quotaMenu':
+-        popupQuotaMenu(ctx, w, args[0] || { x: 0, y: 0 });
++        if (!ctx.osMode) popupQuotaMenu(ctx, w, args[0] || { x: 0, y: 0 });
+         return null;
+       case 'find': {
+         const [text, options] = args;
+@@ -1039,6 +1043,7 @@
+         tab?.wc.focus();
+         return null;
+       case 'windowControl':
++        if (w.desktop) return null;
+         if (args[0] === 'minimize') w.win.minimize();
+         else if (args[0] === 'maximize') (w.win.isMaximized() ? w.win.unmaximize() : w.win.maximize());
+         else if (args[0] === 'close') w.win.close();
+--- a/app/window.js
++++ b/app/window.js
+@@ -5,7 +5,7 @@
+ // by app/ui. Tabs, the side panel, the omnibox list, Peek and the agent toast
+ // are WebContentsViews laid over it.
+ 
+-const { BrowserWindow, WebContentsView, nativeTheme, screen } = require('electron');
++const { app, BrowserWindow, WebContentsView, nativeTheme, screen } = require('electron');
+ const path = require('node:path');
+ const { Tab } = require('./tab');
+ const { canView } = require('./blood/view');
+@@ -41,10 +41,11 @@
+ class MurshidWindow {
+   /**
+    * @param {object} ctx shared app context (session, extensions, settings, ...)
+-   * @param {{bounds?: Electron.Rectangle, incognito?: boolean, appMode?: boolean, spaceId?: string}} [options]
++   * @param {{bounds?: Electron.Rectangle, incognito?: boolean, appMode?: boolean, spaceId?: string, desktop?: boolean}} [options]
+    */
+-  constructor(ctx, { bounds, incognito = false, appMode = false, spaceId = null } = {}) {
++  constructor(ctx, { bounds, incognito = false, appMode = false, spaceId = null, desktop = false } = {}) {
+     this.ctx = ctx;
++    this.desktop = desktop;
+     this.incognito = Boolean(incognito);
+     this.appMode = Boolean(appMode);
+     this.spaces = this.incognito ? null : ctx.spaces;
+@@ -72,17 +73,28 @@
+     const isMac = process.platform === 'darwin';
+     const colors = themeColors(this.incognito);
+     const saved = bounds || this.ctx.settings.get('windowBounds');
++    const areas = displayWorkAreas(screen);
++    const size = initialWindowBounds(saved, areas);
++    if (ctx.osMode && !desktop && !saved) {
++      // Leave a visible margin around a fresh secondary or private window.
++      size.width = Math.min(size.width, Math.floor(areas[0].width * 0.8));
++      size.height = Math.min(size.height, Math.floor(areas[0].height * 0.8));
++    }
+ 
+     this.win = new BrowserWindow({
+-      ...initialWindowBounds(saved, displayWorkAreas(screen)),
++      ...size,
+       minWidth: 520,
+       minHeight: 380,
+-      show: false,
+-      title: this.incognito ? 'Murshid (Private)' : 'Murshid',
++      // On Wayland even a fully loaded secondary window may not emit
++      // ready-to-show until mapped. Show all Murshid OS windows up front.
++      show: ctx.osMode,
++      title: desktop ? 'Murshid OS' : this.incognito ? 'Murshid (Private)' : 'Murshid',
+       icon: ctx.icon,
+       backgroundColor: colors.strip,
+       titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
+-      ...(isMac
++      ...(desktop
++        ? { frame: false, titleBarOverlay: false, minimizable: false, fullscreenable: false }
++        : isMac
+         ? { trafficLightPosition: { x: 14, y: 12 } }
+         : { titleBarOverlay: { color: colors.strip, symbolColor: colors.symbol, height: 38 } }),
+       webPreferences: {
+@@ -99,6 +111,7 @@
+     this.ui.loadFile(path.join(__dirname, 'ui', 'index.html'), {
+       query: {
+         platform: process.platform,
++        ...(desktop ? { desktop: '1' } : {}),
+         ...(this.incognito ? { incognito: '1' } : {}),
+         ...(this.appMode ? { appMode: '1' } : {}),
+       },
+@@ -107,7 +120,27 @@
+     this.ui.setWindowOpenHandler(() => ({ action: 'deny' }));
+     this.ui.on('will-navigate', (event) => event.preventDefault());
+ 
+-    this.win.once('ready-to-show', () => this.win.show());
++    if (desktop) {
++      // A stable title identifies just the desktop to labwc, even on navigation.
++      this.win.on('page-title-updated', event => event.preventDefault());
++      this.win.on('unmaximize', () => {
++        if (!ctx.quitting && !this.win.isDestroyed()) this.win.maximize();
++      });
++      this.win.on('minimize', () => {
++        if (!ctx.quitting && !this.win.isDestroyed()) this.win.restore();
++      });
++      this.win.on('enter-full-screen', () => this.win.setFullScreen(false));
++      // Let the desktop supervisor recover if the browser chrome itself dies.
++      this.ui.on('render-process-gone', () => {
++        if (!ctx.quitting && !this.win.isDestroyed()) app.exit(1);
++      });
++    }
++    if (desktop) {
++      this.win.on('maximize', () => ctx.scheduleSessionSave());
++      this.win.maximize();
++    } else if (!ctx.osMode) {
++      this.win.once('ready-to-show', () => this.win.show());
++    }
+     this.win.on('resize', () => {
+       this.layout();
+       this.scheduleState();
+@@ -123,6 +156,7 @@
+       this.ctx.onWindowFocused?.(this);
+     });
+     this.win.on('close', (event) => {
++      if (desktop && !ctx.quitting) return event.preventDefault();
+       this.rememberBounds();
+       if (!this.tabs.length) return;
+       event.preventDefault();
+@@ -151,7 +185,7 @@
+     this.win.on('closed', () => this.onClosed());
+ 
+     this.onTheme = () => {
+-      if (!isMac) {
++      if (!isMac && !desktop) {
+         const c = themeColors(this.incognito);
+         try { this.win.setTitleBarOverlay({ color: c.strip, symbolColor: c.symbol }); } catch {}
+       }
+@@ -330,6 +364,10 @@
+       const next = neighbor || this.tabs[Math.min(idx, this.tabs.length - 1)];
+       if (next) this.selectTab(next);
+     }
++    // Both discarded tabs and destroyed live tabs are removed here.
++    if (this.desktop && !this.tabs.length && !this.closingWindow && !this.ctx.quitting && !this.win.isDestroyed()) {
++      this.addTab({});
++    }
+     this.scheduleState();
+     this.ctx.scheduleSessionSave?.();
+   }
+@@ -417,6 +455,7 @@
+   }
+ 
+   setHtmlFullscreen(on) {
++    if (this.desktop) return;
+     this.htmlFullscreen = on;
+     this.win.setFullScreen(on);
+     this.layout();
+@@ -652,7 +691,7 @@
+       updates: this.ctx.updates?.snapshot() || null,
+       adblock: this.ctx.adblockSite?.(this.activeTab) || null,
+       privacy: this.ctx.privacy?.indicator(this.session(), this.activeTab?.url) || null,
+-      companion: this.incognito ? null : (this.ctx.companion?.uiState() || null),
++      companion: this.incognito || this.ctx.osMode ? null : (this.ctx.companion?.uiState() || null),
+     });
+   }
+ 
+--- a/app/menu.js
++++ b/app/menu.js
+@@ -203,8 +203,10 @@
+         : t('page.updates.check'),
+       click: () => c.updates(w),
+     },
+-    { type: 'separator' },
+-    { label: t('menu.exit'), accelerator: isMac ? 'Cmd+Q' : `${mod}+Shift+Q`, click: () => ctx.quit() },
++    ...(!ctx.windows.some(win => win.desktop) ? [
++      { type: 'separator' },
++      { label: t('menu.exit'), accelerator: isMac ? 'Cmd+Q' : `${mod}+Shift+Q`, click: () => ctx.quit() },
++    ] : []),
+   ]);
+   menu.popup({ window: w.win, x: Math.round(x), y: Math.round(y) });
+ }
+--- a/app/ui/ui.css
++++ b/app/ui/ui.css
+@@ -611,6 +611,12 @@
+   padding-inline-end: 80px;
+ }
+ body.arc.fullscreen #toolbar, body.app-mode.fullscreen #toolbar { padding-inline: 10px; }
++body.linux.os-desktop:not(.app-mode) #strip,
++body.linux.os-desktop.arc #toolbar {
++  padding-inline: 8px;
++  -webkit-app-region: no-drag;
++}
++body.os-desktop #caption { display: none; }
+ body.arc #toolbar button, body.arc #toolbar form, body.app-mode #toolbar button, body.app-mode #toolbar form {
+   -webkit-app-region: no-drag;
+ }
+--- a/app/ui/ui.js
++++ b/app/ui/ui.js
+@@ -7,6 +7,10 @@
+ const $ = (id) => document.getElementById(id);
+ const params = new URLSearchParams(location.search);
+ const platform = params.get('platform') || 'win32';
++if (params.get('desktop') === '1') {
++  document.body.classList.add('os-desktop');
++  document.title = 'Murshid OS';
++}
+ document.body.classList.add(platform === 'darwin' ? 'mac' : platform === 'linux' ? 'linux' : 'win');
+ if (params.get('incognito') === '1') document.body.classList.add('incognito');
+ if (params.get('appMode') === '1') document.body.classList.add('app-mode');
+--- a/app/profile-controller.js
++++ b/app/profile-controller.js
+@@ -138,6 +138,7 @@
+     const args = process.defaultApp ? [path.resolve(__dirname, '..')] : [];
+     // Forward only the destinations queued during the picker. Never inherit
+     // the parent's command line, debugging flags or activation arguments.
++    if (process.platform === 'linux' && process.argv.includes('--murshid-os')) args.push('--murshid-os');
+     args.push('--profile-id=' + id, ...destinations);
+     return new Promise((resolve, reject) => {
+       const child = spawn(process.execPath, args, {

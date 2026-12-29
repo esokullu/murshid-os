@@ -1,0 +1,32 @@
+#!/bin/sh
+# The packer can be arm64. Copy only amd64 executables and the guest kernel's modules.
+set -eu
+stage=$(mktemp -d)
+trap 'rm -rf "$stage"' EXIT
+k=$(basename /rootfs/usr/lib/modules/*)
+case "$k" in *-amd64) ;; *) exit 1 ;; esac
+mkdir -p "$stage/bin" "$stage/modules" "$stage/dev" "$stage/proc" "$stage/sys" "$stage/run"
+cp /tmp/static/usr/bin/busybox "$stage/bin/"
+cp /usb/init "$stage/init"
+# Match this exact build without a full-image read on every cold boot.
+sha256sum /iso/live/filesystem.squashfs | cut -d' ' -f1 >/iso/live/image-id
+cp /iso/live/image-id "$stage/image-id"
+for name in xhci_pci ehci_pci ohci_pci uhci_hcd sd_mod usb_storage uas isofs loop squashfs overlay; do
+    modprobe -d /rootfs -S "$k" --show-depends "$name"
+done >"$stage/deps"
+while read -r op file args; do
+    [ "$op" = insmod ] || continue
+    name=$(basename "$file" .xz)
+    [ -f "$stage/modules/$name" ] && continue
+    case "$file" in
+        *.ko.xz) xz -dc "$file" >"$stage/modules/$name" ;;
+        *.ko) cp "$file" "$stage/modules/$name" ;;
+        *) echo "Unsupported module $file" >&2; exit 1 ;;
+    esac
+    echo "$name" >>"$stage/modules/order"
+done <"$stage/deps"
+cd "$stage"
+rm deps
+find . -print0 | cpio --null -o --format=newc -R 0:0 > /tmp/usb.cpio
+zstd -q -f -5 /tmp/usb.cpio -o /iso/live/usb.img
+ls -lh /iso/live/usb.img /iso/live/initrd.img

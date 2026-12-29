@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+packer=${PACKER:?Set PACKER to the retained ISO builder container}
+arch=${ARCH:-amd64}
+case "$arch" in
+    arm64) sums=SHA256SUMS-arm64 ;;
+    amd64) sums=SHA256SUMS ;;
+    *) echo "ARCH must be amd64 or arm64" >&2; exit 2 ;;
+esac
+image="murshid-os-0.1-$arch.iso"
+log=".work/pack-$arch.log"
+mkdir -p .work output
+archive=/rootfs/opt/Murshid/resources/app.asar
+# Retain a pristine input outside the live root so refreshes never stack patches.
+docker exec "$packer" sh -ec 'test -f /tmp/stock.asar || cp "$1" /tmp/stock.asar' sh "$archive"
+docker cp "$packer:/tmp/stock.asar" ".work/stock-$arch.asar"
+node scripts/desktop-asar.cjs ".work/stock-$arch.asar" ".work/desktop-$arch.asar"
+docker cp ".work/desktop-$arch.asar" "$packer:$archive"
+docker exec "$packer" sh -ec 'chown root:root "$1"; chmod 644 "$1"; test -x /rootfs/usr/bin/wlrctl' sh "$archive"
+docker cp scripts/pack "$packer:/tmp/pack"
+COPYFILE_DISABLE=1 tar -cf - overlay iso usb scripts/usb-initrd | docker exec -i -e ARCH="$arch" "$packer" /tmp/pack >"$log" 2>&1 || { tail -30 "$log"; exit 1; }
+tail -10 "$log"
+docker cp "$packer:/murshid-os.iso" "output/$image.next"
+mv "output/$image.next" "output/$image"
+(cd output && shasum -a 256 "$image" >"$sums")

@@ -1,0 +1,21 @@
+[Unit]
+Description=Prepare the local Hermes Webapp
+DefaultDependencies=no
+After=local-fs.target systemd-tmpfiles-setup.service
+Before=basic.target shutdown.target
+Conflicts=shutdown.target
+
+[Service]
+Type=simple
+User=murshid-os
+Group=murshid-os
+UMask=0077
+RuntimeDirectory=murshid-os-boot
+RuntimeDirectoryMode=0700
+WorkingDirectory=/home/murshid-os
+Environment=HOME=/home/murshid-os HERMES_WEBAPP_DIST=/opt/hermes/apps/desktop/dist-webapp HERMES_SKIP_UPDATE_CHECK=1 BROWSER=/usr/local/bin/murshid-os-browser
+Environment=WAYLAND_DISPLAY=wayland-0 XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus
+ExecStart=/usr/local/bin/murshid-os-start --prepare
+RemainAfterExit=yes
+StandardOutput=null
+StandardError=null

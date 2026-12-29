@@ -1,0 +1,49 @@
+#!/bin/busybox sh
+# Small first stage for a raw USB image. Never look for a root on an internal disk.
+set -eu
+export PATH=/bin
+/bin/busybox --install -s /bin
+mount -t devtmpfs devtmpfs /dev
+mount -t proc proc /proc
+mount -t sysfs sysfs /sys
+failed() {
+    echo "Murshid OS could not start from this USB device. Restart and select Compatibility mode." >/dev/console
+    while :; do sleep 60; done
+}
+trap failed EXIT
+mount -t tmpfs -o mode=0755,nodev,nosuid tmpfs /run
+media=/run/live/medium
+base=/run/live/rootfs/filesystem.squashfs
+ram=/run/live/overlay
+mkdir -p "$media" "$base" "$ram" /sysroot
+while read -r module; do
+    insmod "/modules/$module" || echo "Optional driver unavailable: $module" >/dev/console
+done </modules/order
+find_usb() {
+    for sysdev in /sys/block/sd*; do
+        [ -e "$sysdev" ] || continue
+        case "$(readlink -f "$sysdev")" in */usb[0-9]*/*) ;; *) continue ;; esac
+        dev="/dev/${sysdev##*/}"
+        [ -b "$dev" ] || continue
+        [ "$(cat "$sysdev/size")" -gt 0 ] || continue
+        mount -t iso9660 -o ro,nodev,nosuid,noexec "$dev" "$media" 2>/dev/null || continue
+        if [ -f "$media/live/filesystem.squashfs" ] && cmp -s /image-id "$media/live/image-id"; then
+            return 0
+        fi
+        umount "$media"
+    done
+    return 1
+}
+tries=0
+until find_usb; do
+    tries=$((tries+1))
+    [ "$tries" -lt 250 ] || exit 1
+    sleep 0.08
+done
+mount -t squashfs -o loop,ro "$media/live/filesystem.squashfs" "$base"
+mount -t tmpfs -o mode=0755,size=50% tmpfs "$ram"
+mkdir "$ram/upper" "$ram/work"
+mount -t overlay -o "lowerdir=$base,upperdir=$ram/upper,workdir=$ram/work" overlay /sysroot
+touch /run/murshid-os-usb
+for dir in dev proc sys run; do mount -o move "/$dir" "/sysroot/$dir"; done
+exec switch_root /sysroot /sbin/init

@@ -1,0 +1,14 @@
+aarch64
+UTM direct boot
+OK  One maximized Murshid desktop
+OK  Terminal exit restored focus without a click
+OK  Terminal alt-f4 restored focus without a click
+OK  Terminal ctrl-d restored focus without a click
+OK  Ctrl+T opened a tab after the last terminal closed
+OK  Previously minimized window stayed minimized
+OK  Closing secondary browser window restored the original desktop
+OK     Closing a floating window focuses the remaining terminal
+OK     Last floating window closed, focus returned to Murshid automatically
+OK     Floating terminal and return via Murshid OS logo
+OK     Desktop survives compositor minimize
+OK  All focus checks passed

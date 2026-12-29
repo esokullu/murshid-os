@@ -1,0 +1,25 @@
+OK   Terminal stays visible while desktop is focused
+OK   Logo click revealed same desktop
+OK   Alt+Tab restored Terminal
+OK   Compositor minimize recovered
+Second window: 1024 640
+OK   Secondary window closed
+OK   Main window protected
+OK   One new tab
+OK   Desktop restarted with a new process
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion loopback service
+OK     Installed Hermes renderer
+OK     Bubblewrap namespace
+OK     One local gateway
+OK     Hermes on loopback

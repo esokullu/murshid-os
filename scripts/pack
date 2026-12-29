@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+cd /
+tar xf - --no-same-owner --warning=no-unknown-keyword
+if [ -L rootfs/etc/os-release ]; then unlink rootfs/etc/os-release; fi
+cp -a overlay/. rootfs/
+test -f rootfs/etc/systemd/system/sysinit.target.wants/murshid-os-prepare.service
+test -x rootfs/usr/local/bin/murshid-os-start
+test "$(dpkg-query --admindir=/rootfs/var/lib/dpkg -W -f='${Version}' labwc)" = '0.8.3-1+murshidos1'
+grep -q '^murshid-os:x:1000:1000:' rootfs/etc/passwd
+# dpkg generated the linker cache before export. No shared libraries change here.
+test -s rootfs/etc/ld.so.cache
+touch rootfs/etc/.updated rootfs/var/.updated
+mkdir -p iso/live
+cp rootfs/boot/vmlinuz-* iso/live/vmlinuz
+cp rootfs/boot/initrd.img-* iso/live/initrd.img
+case "$ARCH" in
+  arm64) test -f /rootfs/boot/vmlinuz-*-arm64
+         sed -i 's/ttyS0/ttyAMA0/g' iso/boot/grub/grub.cfg ;;
+  amd64) test -f /rootfs/boot/vmlinuz-*-amd64 ;;
+  *) exit 2 ;;
+esac
+mksquashfs /rootfs /iso/live/filesystem.squashfs -noappend -comp zstd -Xcompression-level 4 -processors 6 -no-progress -e boot
+if [ "$ARCH" = amd64 ]; then /scripts/usb-initrd; fi
+grub-mkrescue -o /murshid-os.iso /iso -- -volid MURSHID_OS
+xorriso -indev /murshid-os.iso -report_system_area plain -report_el_torito plain

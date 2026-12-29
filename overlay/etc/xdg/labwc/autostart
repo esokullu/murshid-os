@@ -1,0 +1,17 @@
+#!/bin/sh
+dbus-update-activation-environment --systemd WAYLAND_DISPLAY DISPLAY XDG_CURRENT_DESKTOP XDG_SESSION_TYPE BROWSER HERMES_WEBAPP_DIST MURSHID_COMPANION
+if [ -e /run/murshid-os-direct ] || grep -qw 'murshid-os.software' /proc/cmdline; then
+    wlr-randr --output Virtual-1 --mode 1280x800 || wlr-randr --output Virtual-1 --mode 1280x720 || true
+fi
+# Choose a layout only on a fresh live boot. Keep the user's choices on relaunch.
+settings="$HOME/.config/Murshid/murshid-settings.json"
+mkdir -p "$HOME/.config/Murshid"
+if [ ! -e "$settings" ]; then
+    printf '%s\n' '{"layoutMode":"chrome","layoutChosen":true,"restoreLastSession":true}' >"$settings"
+fi
+waybar >"$XDG_RUNTIME_DIR/waybar.log" 2>&1 &
+# Start profile discovery while Electron loads. Murshid reuses an existing service.
+if ! pgrep -u "$(id -u)" -x webbrain-compan >/dev/null; then
+    "$MURSHID_COMPANION" --background >/dev/null 2>&1 &
+fi
+murshid-os-start &

@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Probe an already running VM. The Blood test uses synthetic HTML and no live tab.
+set -euo pipefail
+case "${ARCH:-amd64}" in
+    arm64) name="Murshid OS ARM64"; machine=aarch64; runtime=arm64
+           if [ "${DIRECT:-0}" = 1 ]; then name="$name Fast"; fi ;;
+    amd64) name="Murshid OS"; machine=x86_64; runtime=x64 ;;
+    *) echo "ARCH must be amd64 or arm64" >&2; exit 2 ;;
+esac
+name=${UTM_VM:-$name}
+ctl=${UTMCTL:-/Applications/UTM.app/Contents/MacOS/utmctl}
+guest() {
+    "$ctl" exec "$name" --cmd /usr/sbin/runuser -u murshid-os -- "$@"
+}
+guest /bin/sh -ec '
+    test "$(uname -m)" = "$1"
+    uname -m
+    LC_ALL=C lscpu | grep "^Vendor ID:" || :
+    /usr/local/bin/murshid-os-check --webapp
+' probe "$machine"
+guest /usr/bin/env ELECTRON_RUN_AS_NODE=1 /opt/Murshid/murshid -e '
+const assert = require("node:assert/strict");
+const root = "/opt/Murshid/resources";
+const blood = require(root + "/app.asar/app/blood/index.js");
+assert.equal(process.arch, process.argv[1]);
+const engine = blood.installation(root);
+assert(engine, "Missing native Blood runtime or launcher");
+const target = new URL("https://example.org/");
+const html = "<!doctype html><html><body><p>Murshid OS offline probe</p></body></html>";
+blood.render(engine, target, AbortSignal.timeout(25000), {html, visual: true}).then(result => {
+    const page = blood.cleanPage(result, target, true);
+    assert(page?.text.includes("Murshid OS offline probe"), "Missing test text");
+    assert(page.image, "Missing validated viewport PNG");
+    console.log("OK     Electron", process.versions.electron, process.arch,
+        "and Blood", engine.version, "offline text + PNG");
+}).catch(error => { console.error(error.message); process.exitCode = 1; });
+' "$runtime"

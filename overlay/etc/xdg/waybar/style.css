@@ -1,0 +1,15 @@
+* { font-family: Inter, "FontAwesome", "DejaVu Sans", sans-serif; font-size: 13px; }
+window#waybar { background-color: #101018; color: #e4e3ee; }
+#custom-brand { color: #ffc6a2; padding: 0 17px; font-weight: 700; }
+#tray { padding: 0 8px; }
+#custom-hermes, #custom-terminal, #network, #pulseaudio, #clock, #custom-power {
+  padding: 0 9px; margin: 4px 0; border-radius: 7px; font-weight: 500;
+}
+#custom-terminal, #custom-power { font-size: 15px; }
+#custom-power { margin-right: 7px; color: #ffc6a2; }
+#custom-brand:hover, #custom-hermes:hover, #custom-terminal:hover, #network:hover, #pulseaudio:hover, #custom-power:hover {
+  background-color: #30303d; color: #fff;
+}
+tooltip, menu { background-color: #20202b; color: #f6f4fa; border: 1px solid #414150; border-radius: 9px; }
+menuitem { padding: 5px 9px; }
+menuitem:hover { background-color: #484755; }

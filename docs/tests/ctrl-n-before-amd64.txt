@@ -1,0 +1,25 @@
+x86_64
+UTM read-only Fast USB boot
+OK  One Hermes Webapp tab
+OK  One maximized Murshid desktop
+Tue Dec 29 04:53:55 UTC 2026
+94.84 93.46
+timeout waiting for new window
+windows 2 tabs [['Hermes'], ['newtab']]
+Hermes
+murshid: Murshid OS
+12
+115.36 113.55
+Diagnostic run with event recording and one explicit show() at 15 s on an offline test copy
+id role milliseconds event visibility focus
+3 float 0 created hidden inactive
+3 float 60 did-start-loading hidden inactive
+3 float 1214 dom-ready hidden inactive
+3 float 1322 did-finish-load hidden inactive
+3 float 1323 did-stop-loading hidden inactive
+3 float 15009 diagnostic-show hidden inactive
+3 float 15034 show visible inactive
+3 float 15297 ready-to-show visible active
+3 float 15311 show visible active
+3 float 15316 ready-to-show visible active
+3 float 15321 focus visible active

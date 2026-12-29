@@ -1,0 +1,7 @@
+#!/bin/sh
+# labwc keeps the desktop below normal windows. Reveal it without closing
+# those windows or starting a second browser. Alt+Tab brings them back.
+set -eu
+wlrctl toplevel focus app_id:murshid 'title:Murshid OS'
+wlrctl toplevel find app_id:murshid 'title:Murshid OS' state:active || exit 0
+wlrctl toplevel minimize state:inactive state:unminimized || :

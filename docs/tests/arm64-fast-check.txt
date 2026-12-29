@@ -1,0 +1,19 @@
+aarch64
+Vendor ID:                               Apple
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion loopback service
+OK     Installed Hermes renderer
+OK     Bubblewrap namespace
+OK     One local gateway
+OK     Hermes on loopback
+OK     Electron 45.2.3 arm64 and Blood 0.1.10 offline text + PNG

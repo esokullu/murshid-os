@@ -1,0 +1,788 @@
+diff --git a/README.md b/README.md
+index f8fef12a4c766384b72b9578bbd236d61f330c19..92f1b94aab269c8e9de14c522ccca7a380e3a453 100644
+--- a/README.md
++++ b/README.md
+@@ -52,11 +52,10 @@ bar (macOS), notification area (Windows) or status tray (Linux). Opening the
+ app by hand, also while it already runs, shows its panel; starting at login
+ does not.
+ 
+-The tray menu holds the status, the address (click to copy), one line per
+-subscription, the WebBrain Compass row and *Open panel*. The panel is a single
+-page with the address, your subscriptions, WebBrain Compass and the two local
+-models; click a row for its details (every usage window, model options), or
+-**Settings** for start at login,
++The tray menu holds the status, the address (click to copy), local Hermes
++agents, one line per subscription, the WebBrain Compass row and *Open panel*.
++The panel shows the address, your subscriptions, WebBrain Compass and the two
++local models. Click a row for details or **Settings** for start at login,
+ language, network access, the port, the log file and *Quit*.
+ 
+ The panel is the companion's own window: Microsoft Edge WebView2 (built into
+@@ -79,6 +78,22 @@ the default browser.
+ without opening the panel (used at login), `--version` prints the version and
+ `--update` installs the newest version over this copy.
+ 
++## Local Hermes agents
++
++If Hermes is missing, the tray hides the entire section. Open **Settings →
++Advanced → Install Hermes…** in the Companion panel for the installation guide.
++
++With the [Hermes CLI](https://hermesagent.com/docs/getting-started/installation)
++installed, open the tray menu to see your local profiles and whether each
++gateway is running. A running gateway can be idle. Select a profile to open
++its Webapp in your browser. Companion runs `hermes -p <profile> webapp`.
++Hermes handles sign-in and can start the gateway or build the Webapp on first
++use. Older versions without this command show an update guide.
++
++Companion checks `hermes profile list` at tray startup and when you reopen
++the menu after 30 seconds. Profile names stay in the tray. The headless CLI
++does not run these checks.
++
+ ## Updates
+ 
+ From 0.1.3 on, the companion keeps itself current. Two minutes after it
+diff --git a/internal/app/app.go b/internal/app/app.go
+index 244f6e372568c0c134a4b7efbb61253d82e95c1a..7b0df7667850bdebe606d9e4cc8104123a6be405 100644
+--- a/internal/app/app.go
++++ b/internal/app/app.go
+@@ -70,6 +70,7 @@ type App struct {
+ 	logins    map[string]*login
+ 	notice    string
+ 	quotaBusy bool
++	hermes    hermesState
+ 
+ 	subsMu sync.Mutex
+ 	subs   map[chan struct{}]struct{}
+diff --git a/internal/app/hermes.go b/internal/app/hermes.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..e23f697398f572ff0edacb75eb7b3e122f5536a4
+--- /dev/null
++++ b/internal/app/hermes.go
+@@ -0,0 +1,142 @@
++package app
++
++import (
++	"fmt"
++	"slices"
++	"time"
++
++	"github.com/esokullu/webbrain-systray/internal/hermes"
++	"github.com/esokullu/webbrain-systray/internal/i18n"
++	"github.com/esokullu/webbrain-systray/internal/osutil"
++	"github.com/esokullu/webbrain-systray/internal/tray"
++)
++
++// Guarded by App.mu. Only the availability of the install guide reaches the panel.
++type hermesState struct {
++	cli        hermes.Installation
++	checked    time.Time
++	refreshing bool
++	failed     bool
++	opening    string
++	openFailed bool
++}
++
++func (h hermesState) offerInstall() bool {
++	return !h.checked.IsZero() && !h.failed && h.cli.Path == ""
++}
++
++// RefreshHermes runs at tray startup and on menu opens, never on a background
++// timer. The native menu always renders the last completed list immediately.
++func (a *App) RefreshHermes() {
++	a.refreshHermes(false)
++}
++
++func (a *App) refreshHermes(force bool) {
++	a.mu.Lock()
++	h := &a.hermes
++	if h.refreshing || h.opening != "" || (!force && time.Since(h.checked) < 30*time.Second) {
++		a.mu.Unlock()
++		return
++	}
++	h.refreshing = true
++	a.mu.Unlock()
++
++	go func() {
++		cli, err := hermes.Discover(a.ctx)
++		a.mu.Lock()
++		offered := h.offerInstall()
++		changed := h.checked.IsZero() || h.failed != (err != nil) || h.cli.Path != cli.Path ||
++			h.cli.Webapp != cli.Webapp || !slices.Equal(h.cli.Agents, cli.Agents)
++		h.cli, h.failed, h.refreshing, h.checked = cli, err != nil, false, time.Now()
++		panelChanged := offered != h.offerInstall()
++		a.mu.Unlock()
++		if panelChanged && a.ctx.Err() == nil {
++			a.changed()
++		} else if changed {
++			a.hermesChanged()
++		}
++	}()
++}
++
++func (a *App) hermesChanged() {
++	if a.ctx.Err() == nil && a.OnChange != nil {
++		a.OnChange()
++	}
++}
++
++func (a *App) openHermes(id string) {
++	a.mu.Lock()
++	h := &a.hermes
++	if h.opening != "" {
++		a.mu.Unlock()
++		return
++	}
++	cli := h.cli
++	h.opening, h.openFailed = id, false
++	a.mu.Unlock()
++	a.hermesChanged()
++
++	err := cli.Open(a.ctx, id)
++	a.mu.Lock()
++	h.opening, h.openFailed = "", err != nil
++	a.mu.Unlock()
++	if a.ctx.Err() == nil {
++		a.hermesChanged()
++		a.refreshHermes(true)
++	}
++}
++
++func (a *App) hermesItems() []tray.Item {
++	a.mu.Lock()
++	state := a.hermes
++	a.mu.Unlock()
++	return hermesItems(state, a.openHermes, func() { a.refreshHermes(true) })
++}
++
++func hermesItems(h hermesState, open func(string), retry func()) []tray.Item {
++	switch {
++	case h.checked.IsZero():
++		return nil
++	case h.failed:
++		return []tray.Item{{Title: i18n.T("hermes_retry"), OnClick: retry}}
++	case h.cli.Path == "":
++		return nil
++	}
++
++	var bots []tray.Item
++	for _, bot := range h.cli.Agents {
++		state := i18n.T("hermes_offline")
++		if bot.GatewayRunning {
++			state = i18n.T("hermes_online")
++		}
++		if h.opening == bot.ID {
++			state = i18n.T("hermes_opening")
++		}
++		name := bot.Name
++		if name == "default" && bot.ID == "default" {
++			name = i18n.T("hermes_default")
++		}
++		item := tray.Item{Title: name + "   ·   " + state, Tooltip: "Hermes · " + bot.ID}
++		if h.cli.Webapp && h.opening == "" {
++			item.OnClick = func() { open(bot.ID) }
++		} else {
++			item.Disabled = true
++		}
++		bots = append(bots, item)
++	}
++	if len(bots) == 0 && h.cli.Webapp {
++		bots = append(bots, tray.Item{Title: i18n.T("hermes_open"), Disabled: h.opening != "", OnClick: func() { open("default") }})
++	}
++	if !h.cli.Webapp {
++		bots = append(bots, tray.Item{Title: i18n.T("hermes_update"), OnClick: func() {
++			_ = osutil.OpenURL("https://hermesagent.com/docs/getting-started/updating")
++		}})
++	}
++	if h.openFailed {
++		bots = append(bots, tray.Item{Title: i18n.T("hermes_failed"), Disabled: true, Secondary: true})
++	}
++	if len(h.cli.Agents) > 5 {
++		return []tray.Item{{Title: fmt.Sprintf("%s (%d)", i18n.T("hermes_agents"), len(h.cli.Agents)), Children: bots}}
++	}
++	return append([]tray.Item{{Title: i18n.T("hermes_agents"), Disabled: true, Secondary: true}}, bots...)
++}
+diff --git a/internal/app/hermes_test.go b/internal/app/hermes_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..c17352d79e213033132260562043d84f04c0bfac
+--- /dev/null
++++ b/internal/app/hermes_test.go
+@@ -0,0 +1,99 @@
++package app
++
++import (
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/esokullu/webbrain-systray/internal/hermes"
++	"github.com/esokullu/webbrain-systray/internal/i18n"
++)
++
++func TestHermesMenu(t *testing.T) {
++	defer i18n.Set(i18n.Lang())
++	i18n.Set("tr")
++	h := hermesState{checked: time.Now(), cli: hermes.Installation{
++		Path: "/bin/hermes", Webapp: true,
++		Agents: []hermes.Agent{
++			{ID: "default", Name: "default", GatewayRunning: true},
++			{ID: "work", Name: "Araştırma"},
++		},
++	}}
++	var selected string
++	open := func(id string) { selected = id }
++	items := hermesItems(h, open, nil)
++	if len(items) != 3 || !strings.Contains(items[1].Title, "Varsayılan") ||
++		!strings.Contains(items[1].Title, "Gateway açık") || !strings.Contains(items[2].Title, "Araştırma") ||
++		!strings.Contains(items[2].Title, "Gateway kapalı") {
++		t.Fatalf("unexpected menu %+v", items)
++	}
++	for i, agent := range h.cli.Agents {
++		items[i+1].OnClick()
++		if selected != agent.ID {
++			t.Fatalf("selected %q, want %q", selected, agent.ID)
++		}
++	}
++
++	h.opening = "work"
++	items = hermesItems(h, open, nil)
++	if !items[1].Disabled || !items[2].Disabled || items[2].OnClick != nil || !strings.Contains(items[2].Title, "açılıyor") {
++		t.Fatalf("launch already in progress %+v", items)
++	}
++	h.opening = ""
++	h.cli.Webapp = false
++	items = hermesItems(h, open, nil)
++	if len(items) != 4 || !items[1].Disabled || items[2].OnClick != nil || items[3].OnClick == nil {
++		t.Fatalf("legacy CLI should offer update instructions %+v", items)
++	}
++}
++
++func TestHermesMenuDiscoveryStates(t *testing.T) {
++	defer i18n.Set(i18n.Lang())
++	i18n.Set("en")
++	var h hermesState
++	if items := hermesItems(h, nil, nil); len(items) != 0 {
++		t.Fatal("do not suggest installing Hermes while discovery is pending")
++	}
++	h.checked = time.Now()
++	items := hermesItems(h, nil, nil)
++	if len(items) != 0 {
++		t.Fatalf("Hermes is absent, expected no tray items, got %+v", items)
++	}
++	h.failed = true
++	retried := false
++	items = hermesItems(h, nil, func() { retried = true })
++	items[0].OnClick()
++	if !retried {
++		t.Fatal("retry did not refresh discovery")
++	}
++	h.failed = false
++	h.cli = hermes.Installation{Path: "/bin/hermes", Webapp: true}
++	for _, id := range []string{"default", "a", "b", "c", "d", "e"} {
++		h.cli.Agents = append(h.cli.Agents, hermes.Agent{ID: id, Name: id})
++	}
++	items = hermesItems(h, nil, nil)
++	if len(items) != 1 || len(items[0].Children) != len(h.cli.Agents) {
++		t.Fatal("large profile list should have its own submenu")
++	}
++}
++
++func TestHermesInstallGuideInSettings(t *testing.T) {
++	a := newTestApp(t, "test")
++	now := time.Now()
++	for _, tc := range []struct {
++		name  string
++		state hermesState
++		want  bool
++	}{
++		{"checking", hermesState{}, false},
++		{"missing", hermesState{checked: now}, true},
++		{"failed", hermesState{checked: now, failed: true}, false},
++		{"legacy", hermesState{checked: now, cli: hermes.Installation{Path: "/bin/hermes"}}, false},
++		{"installed", hermesState{checked: now, cli: hermes.Installation{Path: "/bin/hermes", Webapp: true}}, false},
++	} {
++		a.hermes = tc.state
++		if got := a.Snapshot().ShowHermesInstall; got != tc.want {
++			t.Errorf("%s: show install guide = %v, want %v", tc.name, got, tc.want)
++		}
++	}
++}
+diff --git a/internal/app/menu.go b/internal/app/menu.go
+index 6f6b1e49d45b1ef205bff410c04cdc3a681cb47b..6965f07341012b9b86b89ae87b02c81508fbcf77 100644
+--- a/internal/app/menu.go
++++ b/internal/app/menu.go
+@@ -254,6 +254,10 @@ func (a *App) Menu(act MenuActions) []tray.Item {
+ 	}
+ 	items = append(items, tray.Item{Separator: true})
+ 
++	if bots := a.hermesItems(); len(bots) != 0 {
++		items = append(items, bots...)
++		items = append(items, tray.Item{Separator: true})
++	}
+ 	shared := sharedNames(s.Accounts)
+ 	for _, acc := range s.Accounts {
+ 		view := "account:" + acc.Name
+diff --git a/internal/app/snapshot.go b/internal/app/snapshot.go
+index d32e76cf0d4f6c056393fcd8f24684e125002e8e..4fc911cb8951fcd5c97db9f601d54dab45f0d141 100644
+--- a/internal/app/snapshot.go
++++ b/internal/app/snapshot.go
+@@ -36,6 +36,8 @@ type Snapshot struct {
+ 	// Network: other devices may connect (with the API key) at NetworkURLs.
+ 	Network     bool     `json:"network"`
+ 	NetworkURLs []string `json:"network_urls,omitempty"`
++	// Only the private Companion panel needs to know if the install guide applies.
++	ShowHermesInstall bool `json:"show_hermes_install,omitempty"`
+ 	// TrayHidden: macOS reports the menu bar icon as not visible (a full
+ 	// menu bar hides it behind the notch).
+ 	TrayHidden bool `json:"tray_hidden"`
+@@ -124,6 +126,7 @@ func (a *App) Snapshot() Snapshot {
+ 	snap.Models = append([]string(nil), a.models...)
+ 	snap.Notice = a.notice
+ 	snap.QuotaBusy = a.quotaBusy
++	snap.ShowHermesInstall = a.hermes.offerInstall()
+ 	for _, l := range a.logins {
+ 		snap.Logins = append(snap.Logins, *l)
+ 	}
+diff --git a/internal/hermes/cli.go b/internal/hermes/cli.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..1a01f527d0895780a53162ef0b1b18796a7ed197
+--- /dev/null
++++ b/internal/hermes/cli.go
+@@ -0,0 +1,150 @@
++// Package hermes discovers local agents and lets the installed Hermes CLI
++// launch its own authenticated Webapp. Companion never reads agent credentials.
++package hermes
++
++import (
++	"bytes"
++	"context"
++	"errors"
++	"io"
++	"os"
++	"os/exec"
++	"path/filepath"
++	"regexp"
++	"runtime"
++	"strings"
++	"time"
++	"unicode"
++
++	"github.com/esokullu/webbrain-systray/internal/osutil"
++)
++
++type Agent struct {
++	ID, Name       string
++	GatewayRunning bool
++}
++
++type Installation struct {
++	Path   string
++	Webapp bool
++	Agents []Agent
++}
++
++var (
++	profileID      = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
++	profileCommand = regexp.MustCompile(`(?m)^[ \t]+profile[ \t]+`)
++	webappCommand  = regexp.MustCompile(`(?m)^[ \t]+webapp[ \t]+`)
++	// "profile list" in 0.15 and 1.1 uses a 2-character selection marker,
++	// a variable-width label and a padded 28-character model column.
++	// Match from the gateway column so a label can contain spaces.
++	row     = regexp.MustCompile(`^ [ ◆](.{15,}) .{28} (running|stopped)[ \t]+`)
++	labelID = regexp.MustCompile(`^(.+) \(([^()]+)\)$`)
++)
++
++func parseProfiles(out []byte) []Agent {
++	var agents []Agent
++	seen := make(map[string]bool)
++	for _, line := range strings.Split(string(out), "\n") {
++		match := row.FindStringSubmatch(line)
++		if match == nil {
++			continue
++		}
++		name := strings.TrimSpace(match[1])
++		id := name
++		if parts := labelID.FindStringSubmatch(name); parts != nil {
++			name, id = strings.TrimSpace(parts[1]), parts[2]
++		}
++		if !profileID.MatchString(id) || seen[id] || name == "" || strings.IndexFunc(name, unicode.IsControl) >= 0 {
++			continue
++		}
++		seen[id] = true
++		agents = append(agents, Agent{ID: id, Name: name, GatewayRunning: match[2] == "running"})
++	}
++	return agents
++}
++
++// LaunchServices does not normally put ~/.local/bin or Homebrew on PATH.
++func extraDirs() []string {
++	var paths []string
++	if home, err := os.UserHomeDir(); err == nil {
++		paths = append(paths, filepath.Join(home, ".local", "bin"))
++	}
++	if runtime.GOOS == "darwin" {
++		paths = append(paths, "/opt/homebrew/bin", "/usr/local/bin")
++	}
++	return paths
++}
++
++func findCLI() string {
++	if path, err := exec.LookPath("hermes"); err == nil && filepath.IsAbs(path) {
++		return path
++	}
++	for _, dir := range extraDirs() {
++		if path, err := exec.LookPath(filepath.Join(dir, "hermes")); err == nil && filepath.IsAbs(path) {
++			return path
++		}
++	}
++	return ""
++}
++
++func run(ctx context.Context, path string, args ...string) ([]byte, error) {
++	cmd := osutil.CommandContext(ctx, path, args...)
++	if home, err := os.UserHomeDir(); err == nil {
++		cmd.Dir = home
++	}
++	cmd.Env = append(cmd.Environ(), "NO_COLOR=1", "PYTHONIOENCODING=utf-8")
++	if runtime.GOOS == "darwin" {
++		// Hermes can need Node on the first Webapp launch from Finder.
++		dirs := append(filepath.SplitList(os.Getenv("PATH")), extraDirs()...)
++		cmd.Env = append(cmd.Env, "PATH="+strings.Join(dirs, ":"))
++	}
++	cmd.Stderr = io.Discard
++	return cmd.Output()
++}
++
++// Discover returns an empty installation if Hermes is not installed. Do not
++// run an unknown subcommand on older CLIs that can treat it as a prompt.
++func Discover(ctx context.Context) (Installation, error) {
++	cli := Installation{Path: findCLI()}
++	if cli.Path == "" {
++		return cli, nil
++	}
++	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
++	defer cancel()
++	help, err := run(ctx, cli.Path, "--help")
++	if err != nil || !profileCommand.Match(help) {
++		return cli, errors.New("Hermes CLI unavailable")
++	}
++	cli.Webapp = webappCommand.Match(help)
++	list, err := run(ctx, cli.Path, "profile", "list")
++	if err != nil {
++		return cli, err
++	}
++	cli.Agents = parseProfiles(list)
++	if len(cli.Agents) == 0 && !bytes.Contains(list, []byte("No profiles found.")) {
++		return cli, errors.New("unrecognized Hermes profile list")
++	}
++	return cli, nil
++}
++
++// Open delegates profile selection, gateway startup and the one-use login
++// link to Hermes. Never log the output or pass a URL from stdout to a shell.
++func (cli Installation) Open(ctx context.Context, id string) error {
++	if !cli.Webapp || !filepath.IsAbs(cli.Path) || !profileID.MatchString(id) {
++		return errors.New("Hermes Webapp unavailable")
++	}
++	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute) // first launch builds the renderer
++	defer cancel()
++	out, err := run(ctx, cli.Path, "-p", id, "webapp")
++	if err != nil {
++		return err
++	}
++	// Hermes can exit successfully after printing a manual link if no
++	// graphical browser was available.
++	if bytes.Contains(out, []byte("Open this link in your browser")) ||
++		bytes.Contains(out, []byte("Open the Webapp with this one-use link")) ||
++		bytes.Contains(out, []byte("Open the Webapp and sign in with")) {
++		return errors.New("Hermes could not launch the browser")
++	}
++	return nil
++}
+diff --git a/internal/hermes/cli_test.go b/internal/hermes/cli_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..11c13394cc81cc5c5f2c2e5165abd8ed875cbf84
+--- /dev/null
++++ b/internal/hermes/cli_test.go
+@@ -0,0 +1,113 @@
++package hermes
++
++import (
++	"os"
++	"path/filepath"
++	"runtime"
++	"slices"
++	"strings"
++	"testing"
++)
++
++func TestParseProfiles(t *testing.T) {
++	// Literal rows from the CLI format. The marker is independent of the
++	// gateway, and a custom display name can exceed the column width.
++	list := `
++ Profile          Model                        Gateway      Alias        Distribution
++ ───────────────    ───────────────────────────    ───────────    ───────────    ────────────────────
++ ◆default         —                            stopped      —            —
++  personal        —                            running      —            —
++  Pazar Araştırması ✨ (research-2) model with spaces            running      r            custom
++  personal        —                            stopped      —            —
++  --danger        —                            running      —            —
++  example (../work) —                            running      —            —
++  unfinished      —                            delete incomplete
++
++Warning: two profiles share credentials.
++`
++	want := []Agent{
++		{ID: "default", Name: "default"},
++		{ID: "personal", Name: "personal", GatewayRunning: true},
++		{ID: "research-2", Name: "Pazar Araştırması ✨", GatewayRunning: true},
++	}
++	if got := parseProfiles([]byte(list)); !slices.Equal(got, want) {
++		t.Fatalf("got %+v, want %+v", got, want)
++	}
++}
++
++// Simulate a desktop launch with no shell PATH and a CLI in ~/.local/bin.
++func localCLI(t *testing.T) string {
++	t.Helper()
++	if runtime.GOOS == "windows" {
++		t.Skip("fixture uses /bin/sh")
++	}
++	home := t.TempDir()
++	t.Setenv("HOME", home)
++	t.Setenv("PATH", "/usr/bin:/bin")
++	bin := filepath.Join(home, ".local", "bin")
++	if err := os.MkdirAll(bin, 0o700); err != nil {
++		t.Fatal(err)
++	}
++	path := filepath.Join(bin, "hermes")
++	const script = `#!/bin/sh
++set -eu
++test "$NO_COLOR" = 1
++case "$1" in
++  --help)
++    echo '    profile             Manage profiles'
++    if [ -z "$LEGACY" ]; then echo '    webapp              Open Webapp'; fi ;;
++  profile)
++    test "$2" = list
++    echo ' ◆default         —                            stopped      —            —'
++    echo '  personal        —                            running      —            —' ;;
++  -p)
++    printf '%s\n' "$@" > "$HOME/args"
++    if [ "$2" = manual ]; then echo 'Open this link in your browser within 60 seconds: PRIVATE'; fi ;;
++  *) exit 1 ;;
++esac
++`
++	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
++		t.Fatal(err)
++	}
++	t.Setenv("LEGACY", "")
++	return path
++}
++
++func TestDiscoverAndOpen(t *testing.T) {
++	path := localCLI(t)
++	cli, err := Discover(t.Context())
++	if err != nil || cli.Path != path || !cli.Webapp || len(cli.Agents) != 2 {
++		t.Fatalf("discovery %+v, %v", cli, err)
++	}
++	if err := cli.Open(t.Context(), cli.Agents[1].ID); err != nil {
++		t.Fatal(err)
++	}
++	args, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "args"))
++	if err != nil || string(args) != "-p\npersonal\nwebapp\n" {
++		t.Fatalf("launch args %q, %v", args, err)
++	}
++	if err := cli.Open(t.Context(), "manual"); err == nil || strings.Contains(err.Error(), "PRIVATE") {
++		t.Fatalf("manual login must fail without exposing the link, got %v", err)
++	}
++}
++
++func TestNoLaunchOnLegacyOrInvalidProfile(t *testing.T) {
++	localCLI(t)
++	t.Setenv("LEGACY", "1")
++	cli, err := Discover(t.Context())
++	if err != nil || cli.Webapp || len(cli.Agents) != 2 {
++		t.Fatalf("legacy discovery %+v, %v", cli, err)
++	}
++	if err := cli.Open(t.Context(), "default"); err == nil {
++		t.Fatal("attempted to launch on a CLI without Webapp")
++	}
++	cli.Webapp = true
++	for _, id := range []string{"", "--update", "../home", "a;b", "my bot", "x\n", strings.Repeat("a", 65)} {
++		if err := cli.Open(t.Context(), id); err == nil {
++			t.Fatalf("accepted profile %q", id)
++		}
++	}
++	if _, err := os.Stat(filepath.Join(os.Getenv("HOME"), "args")); !os.IsNotExist(err) {
++		t.Fatalf("unexpected launch, stat error %v", err)
++	}
++}
+diff --git a/internal/i18n/i18n.go b/internal/i18n/i18n.go
+index 93e68f376c234176fc6fe9b0acd79c5ad57ef6f7..4fe43b4cefa1c557ed2ba924d555d99d391657a2 100644
+--- a/internal/i18n/i18n.go
++++ b/internal/i18n/i18n.go
+@@ -10,6 +10,16 @@ import (
+ 
+ var catalog = map[string]map[string]string{
+ 	"en": {
++		"hermes_agents":  "Hermes agents",
++		"hermes_default": "Default",
++		"hermes_online":  "Gateway running",
++		"hermes_offline": "Gateway stopped",
++		"hermes_opening": "Opening Webapp…",
++		"hermes_open":    "Open Hermes Webapp",
++		"hermes_update":  "Update Hermes to open Webapp…",
++		"hermes_retry":   "Couldn’t list Hermes agents · Retry",
++		"hermes_failed":  "Webapp did not open. Check Hermes and try again.",
++
+ 		// Windows local dictation.
+ 		"dictation_start":       "Enable dictation · Ctrl+Alt+Space",
+ 		"dictation_stop":        "Stop dictation · Ctrl+Alt+Space",
+@@ -71,6 +81,16 @@ var catalog = map[string]map[string]string{
+ 		"menu_close":      "Close",
+ 	},
+ 	"tr": {
++		"hermes_agents":  "Hermes botları",
++		"hermes_default": "Varsayılan",
++		"hermes_online":  "Gateway açık",
++		"hermes_offline": "Gateway kapalı",
++		"hermes_opening": "Webapp açılıyor…",
++		"hermes_open":    "Hermes Webapp’i aç",
++		"hermes_update":  "Webapp için Hermes’i güncelle…",
++		"hermes_retry":   "Hermes botları listelenemedi · Tekrar dene",
++		"hermes_failed":  "Webapp açılmadı. Hermes’i kontrol edip tekrar deneyin.",
++
+ 		// Windows local dictation.
+ 		"dictation_start":       "Dikteyi aç · Ctrl+Alt+Boşluk",
+ 		"dictation_stop":        "Dikteyi durdur · Ctrl+Alt+Boşluk",
+diff --git a/internal/panel/assets/app.css b/internal/panel/assets/app.css
+index 36168b8f91c9713a3d9c828f750a2c5ea627526d..a4003da756ca2deaebc32fda063b8d8c3b471f3e 100644
+--- a/internal/panel/assets/app.css
++++ b/internal/panel/assets/app.css
+@@ -313,6 +313,9 @@ li.model .bar { grid-column: 1 / -1; margin: -2px 6px 9px 47px; }
+ .sheet .sub { display: block; white-space: normal; margin: 3px 0 0; font-size: 12.5px; }
+ .badge.big { width: 38px; height: 38px; border-radius: 11px; font-size: 14px; }
+ .sheet h4 { font: 620 14px/1.2 var(--display); margin: 20px 0 10px; }
++.advanced { margin-top: 16px; }
++.advanced summary { font: 620 14px/1.2 var(--display); cursor: pointer; padding: 4px 0; }
++.advanced .opts { margin-top: 6px; }
+ .sheet-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+ .sheet-note.warn { color: var(--low); margin-bottom: 12px; }
+ .sheet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+diff --git a/internal/panel/assets/app.js b/internal/panel/assets/app.js
+index 0f3089651bdfdd31643f57f90d613e1d4696b13c..26418c97ad6780999ccf807c4de173f2ab6d6bb7 100644
+--- a/internal/panel/assets/app.js
++++ b/internal/panel/assets/app.js
+@@ -190,6 +190,9 @@
+       testing: "Deciding…",
+       testResult: "Answer {choice} with {p}% confidence in {ms} ms.",
+       settings: "Settings",
++      advanced: "Advanced",
++      installHermes: "Install Hermes…",
++      installHermesHint: "Follow the installation guide to see your local Hermes agents in the tray menu.",
+       showAllUsage: "Show all model usage on the main panel",
+       startLogin: "Start at login",
+       language: "Language",
+@@ -433,6 +436,9 @@
+       testing: "Karar veriliyor…",
+       testResult: "Yanıt {choice}, %{p} güvenle, {ms} ms.",
+       settings: "Ayarlar",
++      advanced: "Gelişmiş",
++      installHermes: "Hermes’i kur…",
++      installHermesHint: "Yerel botlarınızı menüde görmek için Hermes kurulum kılavuzunu izleyin.",
+       showAllUsage: "Ana panelde tüm model kullanımlarını göster",
+       startLogin: "Oturum açılınca başlat",
+       language: "Dil",
+@@ -1387,6 +1393,13 @@
+         ${ui.showModels && models.length ? `<ul class="chips">${models.map((m) => `<li><button data-act="copy" data-text="${esc(m)}" title="${t("copy")}">${esc(m)}</button></li>`).join("")}</ul>` : ""}
+       </div>
+       ${updateSection(s)}
++      ${s.show_hermes_install ? `<details class="advanced" data-key="advanced" ${ui.sheet.advanced ? "open" : ""}>
++        <summary id="settings-advanced">${t("advanced")}</summary>
++        <div class="opts">
++          <p class="sheet-note">${t("installHermesHint")}</p>
++          <div><button class="btn small" data-act="install-hermes">${t("installHermes")}</button></div>
++        </div>
++      </details>` : ""}
+       <div class="sheet-foot">
+         <button class="link" data-act="logs">${t("logFile")}</button>
+         <span>${esc(t("version", { v: s.version }))}</span>
+@@ -1655,6 +1668,7 @@
+         break;
+       }
+       case "logs": run(api("POST", "/open", { target: "logs" })); break;
++      case "install-hermes": run(api("POST", "/open", { target: "url", url: "https://hermesagent.com/docs/getting-started/installation" })); break;
+       case "update-check": run(api("POST", "/update/check")); break;
+       case "update-install": run(api("POST", "/update/install")); break;
+       case "update-page": run(api("POST", "/open", { target: "url", url: (state.update && state.update.page) || "https://github.com/webbrain-one/webbrain/releases" })); break;
+@@ -1704,6 +1718,7 @@
+     if (!(d instanceof HTMLDetailsElement) || !d.dataset.key || !ui.sheet) return;
+     if (d.dataset.key === "paste") ui.sheet.paste = d.open;
+     if (d.dataset.key === "sheet-more") ui.sheet.more = d.open;
++    if (d.dataset.key === "advanced") ui.sheet.advanced = d.open;
+   }, true);
+ 
+   document.addEventListener("focusout", () => { if (pending) { pending = false; setTimeout(render, 0); } });
+diff --git a/internal/tray/tray.go b/internal/tray/tray.go
+index 95ea5a479ee52d4994b075e3d80527422e3522b3..214a9b1bbabe754827a284b3ebb77cc97e636786 100644
+--- a/internal/tray/tray.go
++++ b/internal/tray/tray.go
+@@ -31,5 +31,6 @@ type Options struct {
+ 	// open (macOS) and whenever Refresh is called.
+ 	Menu    func() []Item
+ 	OnReady func()
++	OnOpen  func() // User opened the menu. Must not block the UI thread.
+ 	OnExit  func()
+ }
+diff --git a/internal/tray/tray_darwin.go b/internal/tray/tray_darwin.go
+index 9896b2bcc4acae9f696284fd34acc84dc4495f1a..0548e04b918a05e0795723c650d42cb5c086e658 100644
+--- a/internal/tray/tray_darwin.go
++++ b/internal/tray/tray_darwin.go
+@@ -295,6 +295,9 @@ func itemClicked(self objc.ID, _cmd objc.SEL, sender objc.ID) {
+ 
+ func menuWillOpen(self objc.ID, _cmd objc.SEL, m objc.ID) {
+ 	if m == menu {
++		if opts.OnOpen != nil {
++			opts.OnOpen()
++		}
+ 		rebuild()
+ 	}
+ }
+diff --git a/internal/tray/tray_fyne.go b/internal/tray/tray_fyne.go
+index b635abbda621b34581bc4f720c71c4ed58b2b39d..b7bfba42c8fff5946121ee3af6e835feb343a712 100644
+--- a/internal/tray/tray_fyne.go
++++ b/internal/tray/tray_fyne.go
+@@ -83,6 +83,9 @@ func loop() {
+ 		case <-tick.C:
+ 			build(false)
+ 		case <-systray.TrayOpenedCh:
++			if opts.OnOpen != nil {
++				opts.OnOpen()
++			}
+ 			build(false)
+ 		}
+ 	}
+@@ -97,6 +100,9 @@ func signature(items []Item) string {
+ 		for _, it := range list {
+ 			b = append(b, it.Title...)
+ 			b = append(b, '|')
++			// Profiles with the same display name can have different IDs.
++			b = append(b, it.Tooltip...)
++			b = append(b, '|')
+ 			if it.Disabled {
+ 				b = append(b, 'd')
+ 			}
+diff --git a/main.go b/main.go
+index cf5ad13c143839c498381316774f9f39c7df851d..5edd30a67ea5c818e94dcedb3919719bc78f919a 100644
+--- a/main.go
++++ b/main.go
+@@ -328,7 +328,9 @@ func main() {
+ 		Menu: func() []tray.Item {
+ 			return a.Menu(app.MenuActions{OpenPanel: open, Quit: tray.Quit})
+ 		},
++		OnOpen: a.RefreshHermes,
+ 		OnReady: func() {
++			a.RefreshHermes()
+ 			// Opening the app by hand shows the panel (the icon can be hidden in a
+ 			// full menu bar or the Windows overflow area); starting at login
+ 			// (--background) stays quiet.

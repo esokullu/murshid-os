@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+getent passwd murshid-os >/dev/null || useradd -m -s /bin/bash -G audio,video,render,netdev murshid-os
+ln -sf /opt/hermes/.venv/bin/hermes /usr/local/bin/hermes
+chown -R root:root /opt/hermes/apps/desktop/dist-webapp /usr/local/bin/webbrain-companion
+test -u /opt/Murshid/chrome-sandbox
+test -x /opt/hermes/.venv/bin/hermes
+test -f /opt/hermes/apps/desktop/dist-webapp/index.html
+test -x /usr/local/bin/webbrain-companion
+if ldd /opt/Murshid/murshid | grep 'not found'; then exit 1; fi
+# Cache interpreter bytecode once. No user configuration is read during the build.
+/opt/hermes/.venv/bin/python -m compileall -qq -x '/(tests|examples|fixtures|node_modules)/' /opt/hermes/.venv/lib /opt/hermes/hermes_cli /opt/hermes/gateway /opt/hermes/agent

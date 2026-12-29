@@ -1,0 +1,10 @@
+.work/
+output/
+.DS_Store
+*.pyc
+__pycache__/
+node_modules/
+*.iso
+*.utm/
+.env
+.env.*

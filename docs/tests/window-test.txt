@@ -1,0 +1,8 @@
+arm64 linux normal and secondary windows match original archive
+arm64 darwin normal and secondary windows match original archive
+arm64 win32 normal and secondary windows match original archive
+arm64 Linux desktop controls, replacement tab, quotas and secondary windows OK
+amd64 linux normal and secondary windows match original archive
+amd64 darwin normal and secondary windows match original archive
+amd64 win32 normal and secondary windows match original archive
+amd64 Linux desktop controls, replacement tab, quotas and secondary windows OK
