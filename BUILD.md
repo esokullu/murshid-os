@@ -38,6 +38,10 @@ labwc önce normal çalışma alanında odak alabilen üst pencereyi arar. Bu ar
 
 [desktop-asar.cjs](scripts/desktop-asar.cjs) yalnızca paketleyicideki Murshid 0.2.1 arşivini kabul eder. SHA-256 özetini doğrular, geçici dizinde [masaüstü yamasını](browser/murshid-os.patch) uygular ve JavaScript dosyalarını denetler. [refresh-image](scripts/refresh-image) güncellenmiş arşivi kalıbın içine kopyalar. Orijinal arşiv paketleyicide ayrı tutulur. Tekrar paketleme aynı yamayı iki kez uygulamaz.
 
+WebBrain 58.1.0 uzantısı `app.asar` dışında yer alır. Paketleyici her iki mimaride de [WebBrain #921](https://github.com/esokullu/webbrain/pull/921) içindeki [kurulum paneli değişikliklerini](browser/webbrain-onboarding.patch) uzantının HTML, JavaScript ve CSS dosyalarına uygular. Bu üç dosyanın özgün kopyasını kalıbın dışında saklar. Düzeltmeyi içeren bir Murshid sürümüne geçerken bu adımı ve yamayı kaldır.
+
+Kısa ekranlarda denemek için WebBrain panelini açıp **Choose a model** adımına ilerle. Tercihleri iki parmakla veya Page Down ile kaydırırken **Back** ve **Start** görünür kalmalı. Tüm tercihler zaten görünüyorsa paneli daraltarak tekrar dene. Kaydırma yönünü işletim sistemi belirler.
+
 Bir kalıp hazırladıktan sonra `node scripts/test-windows.cjs arm64` veya `node scripts/test-windows.cjs amd64` ile pencereleri özgün sürümle karşılaştırabilirsin. İki kalıp da varsa mimari belirtmeden çalıştırabilirsin.
 
 Linux’ta `--murshid-os` ile açılan varsayılan profilin ilk normal penceresi **Murshid OS** başlığını alır. [labwc](overlay/etc/xdg/labwc/rc.xml) yalnızca bu pencereyi çalışma alanına büyütür ve aşağıda tutar. Waybar, oturum başlığı ve görev çubuğu bu pencereden bağımsızdır. [Logo eylemi](overlay/usr/local/bin/murshid-os-focus) masaüstünü etkinleştirir ve diğer pencereleri küçültür. [Denetleyici](overlay/usr/local/bin/murshid-os-desktop) tek örnek kilidi kullanır ve tarayıcı sonlanırsa artan bekleme süresiyle yeniden dener. Diğer profiller ve ek pencereler kendi kapatma düğmelerini korur. Tarayıcı içinde kota düğmesi OS modunda gizlenir.

@@ -16,8 +16,27 @@ archive=/rootfs/opt/Murshid/resources/app.asar
 docker exec "$packer" sh -ec 'test -f /tmp/stock.asar || cp "$1" /tmp/stock.asar' sh "$archive"
 docker cp "$packer:/tmp/stock.asar" ".work/stock-$arch.asar"
 node scripts/desktop-asar.cjs ".work/stock-$arch.asar" ".work/desktop-$arch.asar"
-docker cp ".work/desktop-$arch.asar" "$packer:$archive"
-docker exec "$packer" sh -ec 'chown root:root "$1"; chmod 644 "$1"; test -x /rootfs/usr/bin/wlrctl' sh "$archive"
+# docker cp cannot see a rootfs mounted on tmpfs inside the packer.
+docker exec -i "$packer" sh -ec 'cat >"$1"; chown root:root "$1"; chmod 644 "$1"; test -x /rootfs/usr/bin/wlrctl' \
+    sh "$archive" <".work/desktop-$arch.asar"
+
+# The bundled extension lives outside app.asar. Backport only WebBrain #921
+# to the three files shipped with Murshid 0.2.1, also on repeated refreshes.
+extension=/rootfs/opt/Murshid/resources/extensions/webbrain
+panel=$(mktemp -d .work/panel.XXXXXXXX)
+trap 'rm -rf "$panel"' EXIT
+files=(src/ui/sidepanel.html src/ui/sidepanel.js styles/sidepanel.css)
+docker exec -w "$extension" "$packer" sh -ec '
+    if [ ! -f /tmp/stock-panel.tar ]; then
+        tar cf /tmp/stock-panel.tar "$@"
+    fi
+    cat /tmp/stock-panel.tar
+' sh "${files[@]}" | tar xf - -C "$panel"
+git apply --directory="$panel" browser/webbrain-onboarding.patch
+node --check "$panel/src/ui/sidepanel.js"
+COPYFILE_DISABLE=1 tar -cf - -C "$panel" "${files[@]}" |
+    docker exec -i -w "$extension" "$packer" tar xf - --no-same-owner --warning=no-unknown-keyword
+
 docker cp scripts/pack "$packer:/tmp/pack"
 COPYFILE_DISABLE=1 tar -cf - overlay iso usb scripts/usb-initrd | docker exec -i -e ARCH="$arch" "$packer" /tmp/pack >"$log" 2>&1 || { tail -30 "$log"; exit 1; }
 tail -10 "$log"
