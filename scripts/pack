@@ -6,6 +6,7 @@ if [ -L rootfs/etc/os-release ]; then unlink rootfs/etc/os-release; fi
 cp -a overlay/. rootfs/
 test -f rootfs/etc/systemd/system/sysinit.target.wants/murshid-os-prepare.service
 test -x rootfs/usr/local/bin/murshid-os-start
+test -s rootfs/usr/share/icons/hicolor/512x512/apps/murshid.png
 test -x rootfs/usr/local/bin/pi
 test -x rootfs/usr/local/bin/pi-web
 test -x rootfs/usr/bin/rg

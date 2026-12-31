@@ -1,6 +1,12 @@
 * { font-family: Inter, "FontAwesome", "DejaVu Sans", sans-serif; font-size: 13px; }
 window#waybar { background-color: #101018; color: #e4e3ee; }
-#custom-brand { color: #ffc6a2; padding: 0 17px; font-weight: 700; }
+#custom-brand {
+  background-image: url("file:///usr/share/icons/hicolor/512x512/apps/murshid.png");
+  background-repeat: no-repeat;
+  background-position: 14px center;
+  background-size: 22px 22px;
+  color: #ffc6a2; padding: 0 17px 0 44px; font-weight: 700;
+}
 #tray { padding: 0 8px; }
 #custom-hermes, #custom-terminal, #network, #pulseaudio, #clock, #custom-power {
   padding: 0 9px; margin: 4px 0; border-radius: 7px; font-weight: 500;

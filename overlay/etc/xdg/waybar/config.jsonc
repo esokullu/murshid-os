@@ -6,7 +6,7 @@
   "modules-left": ["custom/brand", "custom/hermes", "custom/terminal"],
   "modules-right": ["tray", "network", "pulseaudio", "clock", "custom/power"],
   "custom/brand": {
-    "format": "◒  Murshid OS", "on-click": "murshid-os-focus", "tooltip-format": "Show desktop   Ctrl + Alt + B"
+    "format": "Murshid OS", "on-click": "murshid-os-focus", "tooltip-format": "Show desktop   Ctrl + Alt + B"
   },
   "custom/hermes": {
     "exec": "murshid-os-hermes --status", "signal": 8, "interval": "once", "exec-on-event": false,
