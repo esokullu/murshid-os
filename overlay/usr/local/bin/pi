@@ -4,4 +4,9 @@ set -eu
 runtime=/opt/murshid-os/developer-ide
 export PATH="$runtime/node/bin:$PATH"
 export PI_SKIP_VERSION_CHECK=1 PI_WEB_SKIP_VERSION_CHECK=1 NEXT_TELEMETRY_DISABLED=1
+# Use Companion's live profile on a fresh image. Respect a personal Pi
+# profile, an explicit agent directory and Pi's own command-line overrides.
+if [ -z "${PI_CODING_AGENT_DIR:-}" ] && [ ! -d "$HOME/.pi/agent" ]; then
+    export PI_CODING_AGENT_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/webbrain-companion/developer-ide/agent"
+fi
 exec "$runtime/node/bin/node" "$runtime/app/node_modules/.bin/${0##*/}" "$@"

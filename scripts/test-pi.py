@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import socket
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 from urllib.parse import urlsplit
 
@@ -18,6 +19,51 @@ def check_version(command, version):
     if result.returncode or result.stdout.strip() != version:
         raise SystemExit(f"Expected {command} {version} on PATH")
     print(f"OK     {command} {version} available offline", flush=True)
+
+
+def check_cli_preset():
+    # Ask the actual CLI which model it selected, without sending a prompt.
+    # The fixture has no live credentials or running inference endpoint.
+    with TemporaryDirectory() as tmp:
+        home = Path(tmp)
+        env = {"HOME": tmp, "PATH": "/usr/local/bin:/usr/bin:/bin", "PI_OFFLINE": "1"}
+
+        def profile(directory, provider, model):
+            directory.mkdir(parents=True, exist_ok=True)
+            # A first-model fallback must not pass as the saved preference.
+            metadata = {
+                "baseUrl": "http://127.0.0.1:1/v1", "api": "openai-completions",
+                "apiKey": "local", "models": [{"id": "another-model"}, {"id": model}],
+            }
+            (directory / "models.json").write_text(json.dumps({"providers": {provider: metadata}}))
+            (directory / "settings.json").write_text(json.dumps({
+                "defaultProvider": provider, "defaultModel": model,
+            }))
+
+        def check(expected, *args, **overrides):
+            result = subprocess.run(
+                ["pi", "--offline", *args, "--mode", "rpc", "--no-session"],
+                cwd=home, env={**env, **overrides}, capture_output=True, text=True,
+                input='{"type":"get_state"}\n', timeout=90, check=True,
+            )
+            for line in result.stdout.splitlines():
+                reply = json.loads(line)
+                if reply.get("command") == "get_state" and reply.get("success"):
+                    model = reply["data"].get("model") or {}
+                    if (model.get("provider"), model.get("id")) == expected:
+                        return
+            raise SystemExit(f"Pi CLI did not select {expected[0]}/{expected[1]}")
+
+        light = ("webbrain-companion", "compass")
+        personal = ("personal", "my-model")
+        profile(home / ".local/share/webbrain-companion/developer-ide/agent", *light)
+        check(light)
+        profile(home / "custom", *personal)
+        check(personal, PI_CODING_AGENT_DIR=str(home / "custom"))
+        check(personal, "--agent-dir", str(home / "custom"))
+        profile(home / ".pi/agent", *personal)
+        check(personal)
+    print("OK     Pi CLI selected Compass Light and respected personal profiles", flush=True)
 
 
 def request(port, path, method="GET", headers=None):
@@ -87,6 +133,7 @@ def main():
         raise SystemExit("Run only in the disposable Murshid OS test guest")
     check_version("pi", "1.12.0")
     check_version("pi-web", WEB_VERSION)
+    check_cli_preset()
     wait_phase("ready")  # Never call enable or install.
     before = {tab.get("url") for tab in tabs()}
     panel("open")

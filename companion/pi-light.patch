@@ -1,0 +1,1068 @@
+diff --git a/internal/app/app.go b/internal/app/app.go
+index 5369df7a05fc3b4206f14ff489d2c7bff5828125..b8e96247057f88fa4e2987c6658ed5fd388b4812 100644
+--- a/internal/app/app.go
++++ b/internal/app/app.go
+@@ -47,6 +47,7 @@ type App struct {
+ 	D1        *d1.Manager
+ 	Speech    *speech.Manager
+ 	IDE       *developeride.Manager
++	refreshPi chan struct{}
+ 	voice     voiceControl
+ 	restartMu sync.Mutex // serializes settings changes and their proxy restarts
+ 	queueMu   sync.Mutex // orders restarts requested by the panel before they run
+@@ -119,13 +120,14 @@ type App struct {
+
+ func New(version string, store *settings.Store) *App {
+ 	a := &App{
+-		Version: version,
+-		Store:   store,
+-		Proxy:   core.New(),
+-		quotas:  map[string]quota.State{},
+-		compass: compass.State{Status: "loading"},
+-		logins:  map[string]*login{},
+-		subs:    map[chan struct{}]struct{}{},
++		Version:   version,
++		Store:     store,
++		Proxy:     core.New(),
++		refreshPi: make(chan struct{}, 1),
++		quotas:    map[string]quota.State{},
++		compass:   compass.State{Status: "loading"},
++		logins:    map[string]*login{},
++		subs:      map[chan struct{}]struct{}{},
+
+ 		openPortal:   osutil.OpenURL,
+ 		fetchCompass: compass.Fetch,
+@@ -198,34 +200,47 @@ func (a *App) SyncCompassServe() {
+ 	// id, or ignoring network access that was just switched on.
+ 	a.restartMu.Lock()
+ 	a.compassMu.Lock()
+-	wantGUID := a.desiredCompassGUID()
+-	changed := a.syncCompassLocked(wantGUID)
++	changed := a.syncCompassLocked(a.desiredCompass())
+ 	a.compassMu.Unlock()
+ 	a.restartMu.Unlock()
+
+ 	// Listeners rebuild the tray menu and the panel; do that outside the locks.
+ 	if changed {
++		select {
++		case a.refreshPi <- struct{}{}:
++		default:
++		}
+ 		a.changed()
+ 	}
+ }
+
+-// desiredCompassGUID is the device id Compass should be served for, or "" when
+-// it should not be served at all. Callers hold restartMu and compassMu.
+-func (a *App) desiredCompassGUID() string {
++// Only a positive /usage grant for the browser's current live session can
++// enable free Light. A quota balance by itself says nothing about app access.
++// Caller holds a.mu.
++func (a *App) freeLightAllowed(s settings.Settings) bool {
++	return !a.Headless && s.CompassShared && compass.ValidSessionGuid(s.CompassGuid) &&
++		a.compass.Status == "ok" && a.compass.Tier == "free" && a.compass.CompanionLightAllowed
++}
++
++func (a *App) desiredCompass() (guid string, lightOnly bool) {
+ 	a.mu.Lock()
++	defer a.mu.Unlock()
+ 	s := a.Store.Get()
+-	paid := a.compass.Paid()
+-	a.mu.Unlock()
+-	if s.ServeCompass && paid && !s.Network {
+-		return s.CompassGuid
++	if !s.Network {
++		if s.ServeCompass && a.compass.Paid() {
++			return s.CompassGuid, false
++		}
++		if !s.DisableCompassLight && a.freeLightAllowed(s) {
++			return s.CompassGuid, true
++		}
+ 	}
+-	return ""
++	return "", false
+ }
+
+ // syncCompassLocked applies one desired state. The caller holds restartMu and
+ // compassMu; the return value reports whether anything moved.
+-func (a *App) syncCompassLocked(wantGUID string) bool {
+-	if a.compassSrv != nil && wantGUID != "" && a.compassGUID == wantGUID {
++func (a *App) syncCompassLocked(wantGUID string, lightOnly bool) bool {
++	if a.compassSrv != nil && wantGUID != "" && a.compassGUID == wantGUID && a.compassSrv.LightOnly() == lightOnly {
+ 		if a.compassPublishFailed {
+ 			a.publishUpstreamsLocked()
+ 			return true
+@@ -250,7 +265,16 @@ func (a *App) syncCompassLocked(wantGUID string) bool {
+ 		return true
+ 	}
+
+-	srv, err := compass.Start(wantGUID)
++	start := compass.Start
++	models := []core.LocalModel{
++		{Upstream: "webbrain-cloud 1.0", Alias: compass.ModelID, DisplayName: "WebBrain Compass Light"},
++		{Upstream: "max", Alias: compass.MaxModelID, DisplayName: "WebBrain Compass Max"},
++	}
++	if lightOnly {
++		start = compass.StartLight
++		models = models[:1]
++	}
++	srv, err := start(wantGUID)
+ 	if err != nil {
+ 		logx.Printf("compass: serve: %v", err)
+ 		a.publishUpstreamsLocked()
+@@ -262,10 +286,7 @@ func (a *App) syncCompassLocked(wantGUID string) bool {
+ 	a.compassUp = []core.LocalUpstream{{
+ 		Name:    "WebBrain Compass",
+ 		BaseURL: srv.BaseURL(),
+-		Models: []core.LocalModel{
+-			{Upstream: "webbrain-cloud 1.0", Alias: compass.ModelID, DisplayName: "WebBrain Compass"},
+-			{Upstream: "max", Alias: compass.MaxModelID, DisplayName: "WebBrain Compass Max"},
+-		},
++		Models:  models,
+ 	}}
+ 	a.upMu.Unlock()
+ 	a.publishUpstreamsLocked()
+@@ -354,6 +375,11 @@ func (a *App) Start() error {
+ 		_ = osutil.SetAutostart(s.Autostart)
+ 	}
+ 	go a.loop()
++	// The terminal can be the first client. Keep the managed profile current
++	// even while no Pi Web server is open.
++	if !a.Headless {
++		go a.syncPiModels()
++	}
+ 	go a.updateLoop()
+ 	go func() {
+ 		if s.Local.AutoStart {
+@@ -372,6 +398,31 @@ func (a *App) Start() error {
+ 	return nil
+ }
+
++func (a *App) syncPiModels() {
++	ticker := time.NewTicker(10 * time.Second)
++	defer ticker.Stop()
++	var reloaded <-chan time.Time
++	_ = a.IDE.SyncModels(a.ctx)
++	for {
++		select {
++		case <-a.ctx.Done():
++			return
++		case <-a.refreshPi:
++			// SetLocal changes the config first. Wait for the proxy's file
++			// watcher before reading /v1/models, coalescing rapid changes.
++			reloaded = time.After(time.Second)
++		case <-reloaded:
++			reloaded = nil
++			_ = a.IDE.SyncModels(a.ctx)
++		case <-ticker.C:
++			// While Pi Web is running, its own refresh loop reports errors.
++			if !a.IDE.Busy() {
++				_ = a.IDE.SyncModels(a.ctx)
++			}
++		}
++	}
++}
++
+ // Shutdown stops child servers and the proxy.
+ func (a *App) Shutdown() {
+ 	a.cancel()
+@@ -458,6 +509,8 @@ func (a *App) refreshCompass(parent context.Context) {
+ 	}
+ 	if st.Status == "error" && a.compass.Status == "ok" && time.Since(a.compass.FetchedAt) < 30*time.Minute {
+ 		a.compass.Error = st.Error
++		// Keep usage numbers for display, but never reuse a stale Light grant.
++		a.compass.CompanionLightAllowed = false
+ 	} else {
+ 		a.compass = st
+ 	}
+@@ -752,6 +805,15 @@ func (a *App) SetNetwork(on bool) error {
+ 	if err != nil {
+ 		return err
+ 	}
++	if on {
++		// restartOn copies the active upstream list into the new listener.
++		// Drop Compass before any network listener can inherit that list.
++		a.compassMu.Lock()
++		if a.compassSrv != nil {
++			a.syncCompassLocked("", false)
++		}
++		a.compassMu.Unlock()
++	}
+ 	port := a.Proxy.Port()
+ 	if port == 0 {
+ 		port = s.Port
+@@ -764,6 +826,7 @@ func (a *App) SetNetwork(on bool) error {
+ 			restartErr := a.restartOn(restored, port, false)
+ 			if restartErr == nil {
+ 				a.setNotice(fmt.Sprintf(i18n.T("network_failed"), port))
++				go a.SyncCompassServe()
+ 			}
+ 			return errors.Join(err, saveErr, restartErr)
+ 		}
+diff --git a/internal/app/compass_connect_test.go b/internal/app/compass_connect_test.go
+index 768b39fed0b8ffecec3a0c2c55748f22ef7231b7..cd629df0090495135bf0c38e3eca816dc0ee1e76 100644
+--- a/internal/app/compass_connect_test.go
++++ b/internal/app/compass_connect_test.go
+@@ -196,3 +196,99 @@ func TestCompassLocalSharing(t *testing.T) {
+ 		t.Fatal("Compass still shared after plan loss")
+ 	}
+ }
++
++func TestMurshidLightAccess(t *testing.T) {
++	a, panel := speechTestApp(t)
++	t.Cleanup(func() {
++		if a.compassSrv != nil {
++			a.compassSrv.Close()
++		}
++	})
++	patch := func(body string, want int) {
++		t.Helper()
++		r := httptest.NewRequest("PATCH", "http://127.0.0.1:8327/companion/api/settings", strings.NewReader(body))
++		r.RemoteAddr = "127.0.0.1:1234"
++		r.Header.Set("X-Companion-Key", a.Store.Get().PanelToken)
++		w := httptest.NewRecorder()
++		panel.ServeHTTP(w, r)
++		if w.Code != want {
++			t.Fatalf("%s: got %d, want %d", body, w.Code, want)
++		}
++	}
++	check := func(count int) {
++		t.Helper()
++		up := a.Proxy.Local()
++		if count == 0 {
++			if len(up) != 0 || a.compassSrv != nil || a.Snapshot().ServeCompassLight {
++				t.Fatal("unexpected local sharing")
++			}
++			return
++		}
++		if len(up) != 1 || len(up[0].Models) != count || up[0].Models[0].Alias != compass.ModelID ||
++			a.compassSrv == nil || a.compassSrv.LightOnly() != (count == 1) || a.Snapshot().ServeCompassLight != (count == 1) {
++			t.Fatalf("expected %d Compass models, got %+v", count, up)
++		}
++	}
++	free := compass.State{Status: "ok", Tier: "free", CompanionLightAllowed: true, FetchedAt: time.Now()}
++	report := free
++	a.fetchCompass = func(context.Context, string) compass.State { return report }
++	a.RefreshCompass()
++	check(0) // Companion's own device id cannot claim a live session.
++	if err := a.setCompassDevice(sessionGUID); err != nil {
++		t.Fatal(err)
++	}
++	report.CompanionLightAllowed = false
++	a.RefreshCompass()
++	check(0)
++	patch(`{"serve_compass_light":true}`, 409)
++	report = free
++	a.RefreshCompass()
++	check(1)
++	patch(`{"serve_compass":true}`, 409)
++	patch(`{"serve_compass":true,"serve_compass_light":true}`, 400)
++	patch(`{"serve_compass_light":false}`, 200)
++	a.RefreshCompass()
++	check(0)
++	patch(`{"serve_compass_light":true}`, 200)
++	check(1)
++	if a.Store.Get().ServeCompass {
++		t.Fatal("Light selection enabled paid sharing")
++	}
++	report.Tier = "paid"
++	a.RefreshCompass()
++	check(0) // Require separate consent when a subscription is attached.
++	patch(`{"serve_compass_light":true}`, 409)
++	patch(`{"serve_compass":true}`, 200)
++	check(2)
++	report = free
++	a.RefreshCompass()
++	check(1) // Same id, new model restrictions.
++	for _, network := range []bool{true, false} {
++		if _, err := a.Store.Update(func(s *settings.Settings) { s.Network = network }); err != nil {
++			t.Fatal(err)
++		}
++		a.SyncCompassServe()
++		if network {
++			check(0)
++			patch(`{"serve_compass_light":true}`, 409)
++		} else {
++			check(1)
++		}
++	}
++	report = compass.State{Status: "error", Error: "offline"}
++	a.RefreshCompass()
++	check(0)
++	report = free
++	a.RefreshCompass()
++	check(1)
++	report.CompanionLightAllowed = false
++	a.RefreshCompass()
++	check(0)
++	report = free
++	a.RefreshCompass()
++	check(1)
++	if err := a.setCompassDevice(compass.NewGuid()); err != nil {
++		t.Fatal(err)
++	}
++	check(0)
++}
+diff --git a/internal/app/light_local_test.go b/internal/app/light_local_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..017ffc57d45f19bc8eb6eafc511ff86b15942b74
+--- /dev/null
++++ b/internal/app/light_local_test.go
+@@ -0,0 +1,66 @@
++package app
++
++import (
++	"context"
++	"encoding/json"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/esokullu/webbrain-systray/internal/compass"
++	"github.com/esokullu/webbrain-systray/internal/paths"
++)
++
++func TestLocalPiProfileFollowsGrant(t *testing.T) {
++	a, _ := speechTestApp(t)
++	if err := paths.Ensure(); err != nil {
++		t.Fatal(err)
++	}
++	if err := a.Proxy.Start(a.proxyOptionsOn(a.Store.Get(), nil, 38621, false)); err != nil {
++		t.Fatal(err)
++	}
++	defer a.Proxy.Stop()
++	defer func() {
++		if a.compassSrv != nil {
++			a.compassSrv.Close()
++		}
++	}()
++	if err := a.setCompassDevice(sessionGUID); err != nil {
++		t.Fatal(err)
++	}
++	st := compass.State{Status: "ok", Tier: "free", CompanionLightAllowed: true}
++	a.fetchCompass = func(context.Context, string) compass.State { return st }
++	done := make(chan struct{})
++	go func() {
++		defer close(done)
++		a.syncPiModels()
++	}()
++	defer func() {
++		a.cancel()
++		<-done
++	}()
++	profile := filepath.Join(paths.Data(), "developer-ide", "agent")
++	for _, grant := range []bool{true, false} {
++		st.CompanionLightAllowed = grant
++		started := time.Now()
++		a.RefreshCompass()
++		for {
++			prefs, _ := os.ReadFile(filepath.Join(profile, "settings.json"))
++			var s struct{ DefaultModel, DefaultProvider string }
++			if json.Unmarshal(prefs, &s) == nil {
++				selected := s.DefaultModel == "compass" && s.DefaultProvider == "webbrain-companion"
++				cleared := s.DefaultModel == "" && s.DefaultProvider == ""
++				if grant && selected || !grant && cleared {
++					t.Log("grant", grant, "->", s.DefaultProvider, s.DefaultModel, time.Since(started))
++					break
++				}
++			}
++			if time.Since(started) > 15*time.Second {
++				_, models, err := a.ideModels(t.Context())
++				t.Fatal("expected grant", grant, s, models, err)
++			}
++			time.Sleep(50 * time.Millisecond)
++		}
++	}
++}
+diff --git a/internal/app/routes.go b/internal/app/routes.go
+index 70bcbdad9defd953706d5c7dd01a9dfc5afe0d6f..8106acf6ac0fbcf68dbb0fd39e707a7dd2e14bd6 100644
+--- a/internal/app/routes.go
++++ b/internal/app/routes.go
+@@ -544,7 +544,8 @@ func (a *App) routes(e *gin.Engine) {
+ 			ShowAllUsage *bool   `json:"show_all_usage"`
+ 			Network      *bool   `json:"network"`
+ 			// ServeCompass registers WebBrain Compass as a local upstream.
+-			ServeCompass *bool `json:"serve_compass"`
++			ServeCompass      *bool `json:"serve_compass"`
++			ServeCompassLight *bool `json:"serve_compass_light"`
+ 			// AutoUpdate installs new versions by themselves when idle.
+ 			AutoUpdate *bool `json:"auto_update"`
+ 		}
+@@ -574,11 +575,25 @@ func (a *App) routes(e *gin.Engine) {
+ 				return
+ 			}
+ 		}
+-		if req.ServeCompass != nil {
+-			on := *req.ServeCompass
++		if req.ServeCompass != nil || req.ServeCompassLight != nil {
++			light := req.ServeCompassLight != nil
++			if light && req.ServeCompass != nil {
++				fail(c, http.StatusBadRequest, errors.New("choose one Compass sharing mode"))
++				return
++			}
++			choice := req.ServeCompass
++			if light {
++				choice = req.ServeCompassLight
++			}
++			on := *choice
+ 			// A device handoff must not race the opt-in for the old plan.
+ 			a.mu.Lock()
+-			if on && !a.compass.Paid() {
++			if light && !a.freeLightAllowed(a.Store.Get()) {
++				a.mu.Unlock()
++				fail(c, http.StatusConflict, errors.New("Compass Light is unavailable for this session"))
++				return
++			}
++			if !light && on && !a.compass.Paid() {
+ 				a.mu.Unlock()
+ 				fail(c, http.StatusConflict, errors.New("WebBrain Compass on this computer needs a paid plan"))
+ 				return
+@@ -588,7 +603,13 @@ func (a *App) routes(e *gin.Engine) {
+ 				fail(c, http.StatusConflict, errors.New("turn network access off before serving WebBrain Compass"))
+ 				return
+ 			}
+-			_, err := a.Store.Update(func(s *settings.Settings) { s.ServeCompass = on })
++			_, err := a.Store.Update(func(s *settings.Settings) {
++				if light {
++					s.DisableCompassLight = !on
++				} else {
++					s.ServeCompass = on
++				}
++			})
+ 			a.mu.Unlock()
+ 			if err != nil {
+ 				fail(c, http.StatusInternalServerError, err)
+diff --git a/internal/app/snapshot.go b/internal/app/snapshot.go
+index 67c6543ffdacf1263d63e4583bae26ff1161cd4d..e16ef230ed725e4acbff243ba7ee96646e2aa590 100644
+--- a/internal/app/snapshot.go
++++ b/internal/app/snapshot.go
+@@ -56,9 +56,11 @@ type Snapshot struct {
+ 	// Subscription recovery is available for Murshid's random session id.
+ 	CompassCanConnect bool `json:"compass_can_connect"`
+ 	CompassConnecting bool `json:"compass_connecting"`
+-	// ServeCompass is the saved switch; the panel offers it only on a paid plan
+-	// with network access off.
+-	ServeCompass bool `json:"serve_compass,omitempty"`
++	// Free Light and paid-plan sharing have independent switches.
++	CompassLightAvailable bool `json:"compass_light_available,omitempty"`
++	ServeCompassLight     bool `json:"serve_compass_light,omitempty"`
++	ServeCompass          bool `json:"serve_compass,omitempty"`
++
+ 	Providers     []accounts.Provider `json:"providers"`
+ 	Logins        []login             `json:"logins"`
+ 	Models        []string            `json:"models"`
+@@ -128,6 +130,8 @@ func (a *App) Snapshot() Snapshot {
+ 	// Read the billing identity and its usage under the same lock.
+ 	s = a.Store.Get()
+ 	snap.ServeCompass = s.ServeCompass
++	snap.CompassLightAvailable = a.freeLightAllowed(s)
++	snap.ServeCompassLight = snap.CompassLightAvailable && !s.DisableCompassLight && !s.Network
+ 	snap.Compass = a.compass
+ 	snap.CompassConnecting = a.compassCheck != nil
+ 	snap.CompassCanConnect = !a.Headless && s.CompassShared && compass.ValidSessionGuid(s.CompassGuid)
+diff --git a/internal/compass/compass.go b/internal/compass/compass.go
+index 23e140bad1bc15773f5ee71849d16b7821506aa8..f64a5a1df692328e370b95c567b861a16218d317 100644
+--- a/internal/compass/compass.go
++++ b/internal/compass/compass.go
+@@ -26,6 +26,13 @@ const (
+ 	deviceHeader = "X-WebBrain-Device-Id"
+ )
+
++// Check eligibility and spend quota with the same Companion and device identity.
++func setCompanionHeaders(req *http.Request, guid string) {
++	req.Header.Set(deviceHeader, guid)
++	req.Header.Set(clientHeader, "companion")
++	req.Header.Set("X-WebBrain-Platform", "murshid-os")
++}
++
+ // NewGuid returns a random UUID v4 for a machine that has none yet.
+ func NewGuid() string {
+ 	b := make([]byte, 16)
+@@ -73,6 +80,7 @@ func PortalURL(guid string) string {
+ type State struct {
+ 	Status                string     `json:"status"` // loading | ok | error
+ 	Tier                  string     `json:"tier,omitempty"`
++	CompanionLightAllowed bool       `json:"companion_light_allowed,omitempty"`
+ 	SubscriptionStatus    string     `json:"subscription_status,omitempty"`
+ 	WeeklyUsedUSD         float64    `json:"weekly_used_usd"`
+ 	WeeklyLimitUSD        float64    `json:"weekly_limit_usd"`
+@@ -149,19 +157,22 @@ func AccountURL(guid string) string {
+ // Fetch reads GET /usage with the device header; the service answers without
+ // any key and its CORS allows every origin.
+ func Fetch(ctx context.Context, guid string) State {
++	return fetch(ctx, guid, usageURL)
++}
++
++func fetch(ctx context.Context, guid, endpoint string) State {
+ 	st := State{Status: "ok", FetchedAt: time.Now()}
+ 	if guid == "" {
+ 		st.Status = "error"
+ 		st.Error = "no device id"
+ 		return st
+ 	}
+-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, usageURL, nil)
++	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+ 	if err != nil {
+ 		st.Status, st.Error = "error", err.Error()
+ 		return st
+ 	}
+-	req.Header.Set(deviceHeader, guid)
+-	req.Header.Set(clientHeader, "companion")
++	setCompanionHeaders(req, guid)
+ 	resp, err := http.DefaultClient.Do(req)
+ 	if err != nil {
+ 		st.Status, st.Error = "error", err.Error()
+diff --git a/internal/compass/compass_test.go b/internal/compass/compass_test.go
+index 249e23f0cdc0b095ed1e60f0c9b716b406d7bb9f..1d26d2727612df539ee6ef70b3bff2bb54f71687 100644
+--- a/internal/compass/compass_test.go
++++ b/internal/compass/compass_test.go
+@@ -1,10 +1,51 @@
+ package compass
+
+ import (
++	"io"
++	"net/http"
++	"net/http/httptest"
+ 	"regexp"
+ 	"testing"
+ )
+
++func checkCompanionHeaders(t *testing.T, h http.Header, guid string) {
++	t.Helper()
++	for key, want := range map[string]string{
++		"X-WebBrain-Device-Id": guid,
++		"X-WebBrain-Client":    "companion",
++		"X-WebBrain-Platform":  "murshid-os",
++	} {
++		if got := h.Get(key); got != want {
++			t.Errorf("%s = %q, want %q", key, got, want)
++		}
++	}
++}
++
++func TestFetchLightEligibility(t *testing.T) {
++	guid := NewGuid()
++	for _, tc := range []struct {
++		reply   string
++		allowed bool
++	}{
++		{`{"tier":"free","companion_light_allowed":true}`, true},
++		{`{"tier":"free","companion_light_allowed":false}`, false},
++		{`{"tier":"free"}`, false},
++	} {
++		up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
++			if r.Method != http.MethodGet || r.URL.Path != "/usage" {
++				t.Errorf("unexpected usage request %s %s", r.Method, r.URL.Path)
++			}
++			checkCompanionHeaders(t, r.Header, guid)
++			io.WriteString(w, tc.reply)
++		}))
++		st := fetch(t.Context(), guid, up.URL+"/usage")
++		up.Close()
++		if st.Status != "ok" || st.Tier != "free" || st.Paid() || st.CompanionLightAllowed != tc.allowed {
++			t.Fatalf("usage %s yielded %+v", tc.reply, st)
++		}
++	}
++}
++
+ func TestRemainingPctUsesTheWholeWeeklyWindow(t *testing.T) {
+ 	st := State{Status: "ok", WeeklyUsedUSD: 10, WeeklyLimitUSD: 50}
+ 	r := st.RemainingPct()
+diff --git a/internal/compass/proxy.go b/internal/compass/proxy.go
+index 20bf43e368808328a5a6016290a7d532011e6195..a6635837c802e1458772770df4fcadb207783ff6 100644
+--- a/internal/compass/proxy.go
++++ b/internal/compass/proxy.go
+@@ -34,6 +34,8 @@ const (
+ // maxBody bounds one request body; the proxy in front of us already limits it.
+ const maxBody = 32 << 20
+
++var errLightOnly = errors.New("Only WebBrain Compass Light is available.")
++
+ // Proxy is a loopback OpenAI-compatible server for WebBrain Compass. The
+ // companion registers it with its own proxy as a normal upstream, so models
+ // reach clients the same way a local llama.cpp server does.
+@@ -42,11 +44,12 @@ const maxBody = 32 << 20
+ // refuses requests that a web page could have made: the device id it forwards
+ // is a bearer credential for the plan behind it.
+ type Proxy struct {
+-	upstream string
+-	deviceID string
+-	client   *http.Client
+-	srv      *http.Server
+-	port     int
++	upstream  string
++	deviceID  string
++	lightOnly bool
++	client    *http.Client
++	srv       *http.Server
++	port      int
+ }
+
+ // Start launches the forwarder for one device id.
+@@ -54,7 +57,16 @@ func Start(deviceID string) (*Proxy, error) {
+ 	return start(deviceID, DefaultUpstream)
+ }
+
++// StartLight serves only the standard model for an eligible Murshid OS session.
++func StartLight(deviceID string) (*Proxy, error) {
++	return startProxy(deviceID, DefaultUpstream, true)
++}
++
+ func start(deviceID, upstream string) (*Proxy, error) {
++	return startProxy(deviceID, upstream, false)
++}
++
++func startProxy(deviceID, upstream string, lightOnly bool) (*Proxy, error) {
+ 	if strings.TrimSpace(deviceID) == "" {
+ 		return nil, errors.New("compass: a device id is required to serve Compass")
+ 	}
+@@ -63,8 +75,9 @@ func start(deviceID, upstream string) (*Proxy, error) {
+ 		return nil, fmt.Errorf("compass: listen: %w", err)
+ 	}
+ 	p := &Proxy{
+-		upstream: strings.TrimRight(upstream, "/"),
+-		deviceID: strings.TrimSpace(deviceID),
++		upstream:  strings.TrimRight(upstream, "/"),
++		deviceID:  strings.TrimSpace(deviceID),
++		lightOnly: lightOnly,
+ 		client: &http.Client{
+ 			// No overall timeout: a streamed answer can run for minutes. The
+ 			// header timeout is what catches a dead upstream.
+@@ -101,6 +114,9 @@ func (p *Proxy) BaseURL() string { return fmt.Sprintf("http://127.0.0.1:%d/v1",
+ // Port is the loopback port, for logging and tests.
+ func (p *Proxy) Port() int { return p.port }
+
++// LightOnly reports the access mode captured when this listener started.
++func (p *Proxy) LightOnly() bool { return p.lightOnly }
++
+ // Close stops the listener; in-flight streams end.
+ func (p *Proxy) Close() error {
+ 	if p == nil || p.srv == nil {
+@@ -118,14 +134,14 @@ func (p *Proxy) models(w http.ResponseWriter, r *http.Request) {
+ 		writeError(w, http.StatusForbidden, "webbrain_companion_local_only", "This endpoint serves this computer only.")
+ 		return
+ 	}
++	models := []map[string]string{
++		{"id": ModelID, "object": "model", "owned_by": "webbrain", "description": "WebBrain Compass"},
++	}
++	if !p.lightOnly {
++		models = append(models, map[string]string{"id": MaxModelID, "object": "model", "owned_by": "webbrain", "description": "WebBrain Compass Max"})
++	}
+ 	w.Header().Set("Content-Type", "application/json")
+-	json.NewEncoder(w).Encode(map[string]any{
+-		"object": "list",
+-		"data": []map[string]any{
+-			{"id": ModelID, "object": "model", "owned_by": "webbrain", "description": "WebBrain Compass"},
+-			{"id": MaxModelID, "object": "model", "owned_by": "webbrain", "description": "WebBrain Compass Max"},
+-		},
+-	})
++	json.NewEncoder(w).Encode(map[string]any{"object": "list", "data": models})
+ }
+
+ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
+@@ -142,7 +158,11 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
+ 		writeError(w, http.StatusBadRequest, "webbrain_companion_bad_request", "Could not read the request body.")
+ 		return
+ 	}
+-	body, err = rewriteModel(body)
++	body, err = p.rewriteModel(body)
++	if errors.Is(err, errLightOnly) {
++		writeError(w, http.StatusForbidden, "webbrain_companion_light_only", err.Error())
++		return
++	}
+ 	if err != nil {
+ 		writeError(w, http.StatusBadRequest, "webbrain_companion_bad_request", "The request body is not valid JSON.")
+ 		return
+@@ -154,11 +174,7 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
+ 		return
+ 	}
+ 	req.Header.Set("Content-Type", "application/json")
+-	// The identity Compass meters: the extension's device id (Murshid hands it
+-	// over, or the companion generated one), plus the client marker the
+-	// service uses to require a paid plan for tray-app traffic.
+-	req.Header.Set("X-WebBrain-Device-Id", p.deviceID)
+-	req.Header.Set("X-WebBrain-Client", "companion")
++	setCompanionHeaders(req, p.deviceID)
+ 	if accept := r.Header.Get("Accept"); accept != "" {
+ 		req.Header.Set("Accept", accept)
+ 	}
+@@ -182,12 +198,17 @@ func (p *Proxy) chat(w http.ResponseWriter, r *http.Request) {
+
+ // rewriteModel maps the client-facing aliases to the ids the service meters,
+ // so a client that skips the proxy's own mapping still works.
+-func rewriteModel(body []byte) ([]byte, error) {
++func (p *Proxy) rewriteModel(body []byte) ([]byte, error) {
+ 	var payload map[string]any
+ 	if err := json.Unmarshal(body, &payload); err != nil {
+ 		return nil, err
+ 	}
+-	switch model, _ := payload["model"].(string); strings.ToLower(strings.TrimSpace(model)) {
++	model, _ := payload["model"].(string)
++	model = strings.ToLower(strings.TrimSpace(model))
++	if p.lightOnly && model != ModelID && model != lightModelID {
++		return nil, errLightOnly
++	}
++	switch model {
+ 	case ModelID, lightModelID:
+ 		payload["model"] = lightModelID
+ 	case MaxModelID, maxModelID, "webbrain-cloud-max 1.0", "webbrain compass max 1.0":
+diff --git a/internal/compass/proxy_test.go b/internal/compass/proxy_test.go
+index f9b7d1745f6d35a1cf7ba65c67758007e546d6f2..b01a4fcd583e51323cc4e54e315d5d523de18a18 100644
+--- a/internal/compass/proxy_test.go
++++ b/internal/compass/proxy_test.go
+@@ -52,13 +52,7 @@ func TestProxyForwardsDeviceIdentityAndModel(t *testing.T) {
+ 		t.Fatalf("status = %d", resp.StatusCode)
+ 	}
+
+-	if got := up.headers.Get("X-WebBrain-Device-Id"); got != "device-123" {
+-		t.Errorf("device header = %q", got)
+-	}
+-	// The service requires a paid plan for tray-app traffic, keyed on this marker.
+-	if got := up.headers.Get("X-WebBrain-Client"); got != "companion" {
+-		t.Errorf("client header = %q", got)
+-	}
++	checkCompanionHeaders(t, up.headers, "device-123")
+ 	if got, _ := up.body["model"].(string); got != lightModelID {
+ 		t.Errorf("model = %q, want %q", got, lightModelID)
+ 	}
+@@ -71,6 +65,9 @@ func TestProxyMapsMaxAlias(t *testing.T) {
+ 		t.Fatalf("start: %v", err)
+ 	}
+ 	defer p.Close()
++	if p.LightOnly() {
++		t.Fatal("standard proxy unexpectedly restricted")
++	}
+
+ 	resp, err := http.Post(p.BaseURL()+"/chat/completions", "application/json",
+ 		strings.NewReader(`{"model":"compass-max","messages":[]}`))
+@@ -83,6 +80,67 @@ func TestProxyMapsMaxAlias(t *testing.T) {
+ 	}
+ }
+
++func TestStartLightListsOnlyCompass(t *testing.T) {
++	p, err := StartLight(NewGuid())
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer p.Close()
++	if !p.LightOnly() {
++		t.Fatal("expected a Light-only proxy")
++	}
++	resp, err := http.Get(p.BaseURL() + "/models")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer resp.Body.Close()
++	var list struct{ Data []struct{ ID string } }
++	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
++		t.Fatal(err)
++	}
++	if len(list.Data) != 1 || list.Data[0].ID != ModelID {
++		t.Fatalf("Light models = %+v", list.Data)
++	}
++}
++
++func TestLightProxyAllowsOnlyCompass(t *testing.T) {
++	guid := NewGuid()
++	up := newUpstream(t, http.StatusOK, `{}`)
++	p, err := startProxy(guid, up.URL+"/v1", true)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer p.Close()
++	post := func(body string, want int) {
++		t.Helper()
++		resp, err := http.Post(p.BaseURL()+"/chat/completions", "application/json", strings.NewReader(body))
++		if err != nil {
++			t.Fatal(err)
++		}
++		resp.Body.Close()
++		if resp.StatusCode != want {
++			t.Fatalf("%s yielded HTTP %d, want %d", body, resp.StatusCode, want)
++		}
++	}
++	for _, body := range []string{
++		`{}`, `{"model":null}`, `{"model":42}`, `{"model":""}`, `{"model":"other"}`,
++		`{"model":"compass-max"}`, `{"model":"max"}`, `{"model":" WebBrain Compass Max 1.0 "}`,
++	} {
++		post(body, http.StatusForbidden)
++	}
++	post(`{"model":`, http.StatusBadRequest)
++	if up.headers != nil {
++		t.Fatal("a disallowed request reached the upstream")
++	}
++	for _, body := range []string{`{"model":"compass"}`, `{"model":"webbrain-cloud 1.0"}`} {
++		post(body, http.StatusOK)
++		checkCompanionHeaders(t, up.headers, guid)
++		if up.body["model"] != lightModelID {
++			t.Fatalf("unexpected model %v", up.body["model"])
++		}
++	}
++}
++
+ func TestProxyPassesQuotaErrorThrough(t *testing.T) {
+ 	up := newUpstream(t, http.StatusPaymentRequired,
+ 		`{"error":{"message":"WebBrain Companion needs a paid WebBrain Compass subscription.","type":"insufficient_quota","code":"webbrain_cloud_companion_paid_required"}}`)
+diff --git a/internal/developeride/manager.go b/internal/developeride/manager.go
+index 8b84c46c43b0e3fe967aeed0cfd7e2bd0bd983aa..f036d1040712dc16cd91658f94c2c0263b518e18 100644
+--- a/internal/developeride/manager.go
++++ b/internal/developeride/manager.go
+@@ -36,6 +36,9 @@ type operation struct {
+ }
+
+ type Manager struct {
++	catalogMu sync.Mutex
++	catalog   catalog
++
+ 	mu      sync.Mutex
+ 	parent  context.Context
+ 	store   *settings.Store
+diff --git a/internal/developeride/models.go b/internal/developeride/models.go
+index 81a5f5479960c0b2101b89042a4e23b6b5276596..f188348e407a77e244fc493df5a92af69f7577f3 100644
+--- a/internal/developeride/models.go
++++ b/internal/developeride/models.go
+@@ -22,8 +22,14 @@ const providerID = "webbrain-companion"
+
+ var errModels = errors.New("Could not sync Companion models with Pi Web")
+
+-// A catalog belongs to one Pi Web process. Drop it on stop so the first
+-// opening after any proxy or account change always starts with fresh data.
++// The live OS also starts Pi from the terminal before a Pi Web server exists.
++// Serialize all refreshes of the managed model list for this session.
++func (m *Manager) SyncModels(ctx context.Context) error {
++	m.catalogMu.Lock()
++	defer m.catalogMu.Unlock()
++	return m.catalog.sync(ctx, m)
++}
++
+ type catalog struct {
+ 	port int
+ 	ids  []string
+@@ -74,14 +80,14 @@ func (c *catalog) sync(ctx context.Context, m *Manager) error {
+ 		return errModels
+ 	}
+
+-	// Set the new-chat preference on startup or when Compass first appears.
+-	// Don't reset an explicit pick on every poll or switch an active chat.
++	// Preset Light for new profiles. Keep an explicit choice across restarts.
+ 	selected, _ := settings.fields["defaultModel"].(string)
+-	managed := settings.fields["defaultProvider"] == providerID
++	provider, _ := settings.fields["defaultProvider"].(string)
++	managed := provider == providerID
+ 	hasCompass := slices.Contains(ids, "compass")
+ 	lostDefault := managed && !slices.Contains(ids, selected)
+ 	switch {
+-	case hasCompass && (!slices.Contains(c.ids, "compass") || lostDefault):
++	case hasCompass && ((provider == "" && selected == "") || lostDefault):
+ 		settings.fields["defaultProvider"] = providerID
+ 		settings.fields["defaultModel"] = "compass"
+ 		err = settings.save()
+@@ -103,7 +109,7 @@ func companionProvider(port int, ids []string) map[string]any {
+ 		entry := map[string]string{"id": id}
+ 		switch id {
+ 		case "compass":
+-			entry["name"] = "WebBrain Compass"
++			entry["name"] = "WebBrain Compass Light"
+ 		case "compass-max":
+ 			entry["name"] = "WebBrain Compass Max"
+ 		}
+diff --git a/internal/developeride/models_test.go b/internal/developeride/models_test.go
+index c66ee6b25a4133320beceecef17110395351cf4f..6d93ff0ca712f17f8bed9441824eefe016099571 100644
+--- a/internal/developeride/models_test.go
++++ b/internal/developeride/models_test.go
+@@ -73,9 +73,14 @@ func TestCatalogFollowsPublishedModels(t *testing.T) {
+ 	}
+ 	check("mine", "own", "a", "provider/model", "z")
+ 	ids = []string{"compass-max", "compass", "a"}
++	check("mine", "own", "a", "compass", "compass-max")
++	save("settings.json", `{"theme":"custom"}`)
++	c = catalog{}
+ 	check(providerID, "compass", "a", "compass", "compass-max")
+ 	// A star in Pi Web survives catalog updates and proxy port changes.
+ 	save("settings.json", `{"theme":"custom","defaultProvider":"webbrain-companion","defaultModel":"a"}`)
++	c = catalog{}
++	check(providerID, "a", "a", "compass", "compass-max")
+ 	port = 8421
+ 	ids = []string{"compass", "a"}
+ 	check(providerID, "a", "a", "compass")
+@@ -93,6 +98,43 @@ func TestCatalogFollowsPublishedModels(t *testing.T) {
+ 	check("", "")
+ }
+
++func TestTerminalLightPresetBeforeWebStart(t *testing.T) {
++	m := testManager(t)
++	ids := []string{"compass-max"}
++	m.models = func(context.Context) (int, []string, error) { return 8432, ids, nil }
++	check := func(want string) {
++		t.Helper()
++		if err := m.SyncModels(t.Context()); err != nil {
++			t.Fatal(err)
++		}
++		prefs, err := readConfig(m.profile, "settings.json")
++		if err != nil {
++			t.Fatal(err)
++		}
++		id, _ := prefs.fields["defaultModel"].(string)
++		if id != want || (want != "" && prefs.fields["defaultProvider"] != providerID) {
++			t.Fatalf("unexpected Pi preset: %v", prefs.fields)
++		}
++		if m.Busy() {
++			t.Fatal("preparing the terminal profile started a server")
++		}
++	}
++	check("")
++	ids = []string{"compass"}
++	check("compass")
++	cfg, err := readConfig(m.profile, "models.json")
++	if err != nil {
++		t.Fatal(err)
++	}
++	provider := cfg.fields["providers"].(map[string]any)[providerID].(map[string]any)
++	models := provider["models"].([]any)
++	if len(models) != 1 || models[0].(map[string]any)["name"] != "WebBrain Compass Light" {
++		t.Fatalf("wrong Light entry: %v", models)
++	}
++	ids = nil
++	check("")
++}
++
+ func TestCatalogRefusesInvalidOrChangedFiles(t *testing.T) {
+ 	m := testManager(t)
+ 	var c catalog
+diff --git a/internal/developeride/server.go b/internal/developeride/server.go
+index 383501672d0ac3acbb8c63bd4d774c544e66b0fb..39816248a79b902c3df1208f1b9c831fbc26d6be 100644
+--- a/internal/developeride/server.go
++++ b/internal/developeride/server.go
+@@ -107,8 +107,7 @@ func (m *Manager) runServer(ctx context.Context, root string, reopen <-chan stru
+ 	}
+ 	// Keep sessions and Pi configuration in a dedicated, version-independent
+ 	// profile. Never write to or inherit the user's personal Pi directory.
+-	var models catalog
+-	if err := models.sync(ctx, m); err != nil {
++	if err := m.SyncModels(ctx); err != nil {
+ 		return err
+ 	}
+ 	// Generate the destination locally. Never open a URL supplied by a process
+@@ -188,10 +187,10 @@ func (m *Manager) runServer(ctx context.Context, root string, reopen <-chan stru
+ 		case <-exited:
+ 			return errExit
+ 		case <-refresh.C:
+-			syncErr = models.sync(ctx, m)
++			syncErr = m.SyncModels(ctx)
+ 		case <-reopen:
+ 			// A failed refresh or browser handoff must not interrupt active work.
+-			syncErr = models.sync(ctx, m)
++			syncErr = m.SyncModels(ctx)
+ 			openErr = nil
+ 			if !serving(ctx, url) || ctx.Err() != nil || m.browser(url) != nil {
+ 				openErr = errBrowser
+diff --git a/internal/panel/assets/app.js b/internal/panel/assets/app.js
+index ebb75afeecf83f2f55a76f94d341ed95c0602889..c0ca7a9d9dfb5fe0365cb146c33185ed30002025 100644
+--- a/internal/panel/assets/app.js
++++ b/internal/panel/assets/app.js
+@@ -56,6 +56,8 @@
+       linkError: "Couldn’t open the Compass portal. Check that Murshid is running and try again.",
+       linkActive: "Plan connected",
+       linkShare: "Allow Pi Web and other local apps to use Compass",
++      lightShare: "Allow Pi and other local apps to use Compass Light",
++      lightHelp: "Light uses the same free weekly allowance as the WebBrain extension. Max stays off.",
+       linkPending: "Waiting for the local models. If they don’t appear within a minute, refresh usage to retry.",
+       linkShared: "The local model list includes compass and compass-max. Pi Web checks this list automatically.",
+       linkSession: "To move your plan back, open the Compass portal in the other browser and choose Attach here.",
+@@ -223,9 +225,9 @@
+       language: "Language",
+       ideTitle: "Developer IDE",
+       ideEnable: "Enable Pi Web",
+-      ideSetup: "Installs Pi Web for your account (about 600 MB) and adds it to the tray menu. Companion downloads a private copy of Node.js and npm if needed.",
+-      ideModels: "Models sync automatically under the WebBrain Companion provider. New chats use Compass by default when available.",
+-      ideAccess: "A separate profile keeps your personal Pi settings and sessions unchanged. The agent can read and edit files and run commands. Other apps on this computer can reach Pi Web while it runs.",
++      ideSetup: "Pi Web is installed in Murshid OS. Turn this on to show Developer IDE in the tray menu.",
++      ideModels: "New Pi profiles use Compass Light when it’s available through WebBrain Companion. Your own model selection takes precedence.",
++      ideAccess: "Pi and Pi Web share the live session profile by default. The agent can edit files and run commands. Other apps on this computer can reach Pi Web while it runs.",
+       ideTray: "Open Developer IDE from the tray menu. Turning it off keeps Pi Web installed and preserves its profile and sessions.",
+       ideStarting: "Starting Pi Web…",
+       ideOpen: "Open in browser",
+@@ -233,7 +235,7 @@
+       compassServeTitle: "WebBrain Compass",
+       compassServe: "Serve WebBrain Compass to apps on this computer",
+       compassServeHelp: "Local apps can use compass and compass-max against your weekly allowance.",
+-      compassServePaid: "Serving Compass to other apps requires a paid plan. Free plans include the WebBrain extension and voice commands.",
++      compassServePaid: "Compass is unavailable to local apps on this device. You can still use the WebBrain extension and voice commands.",
+       compassServeNetwork: "Turn network access off first: Compass is served to this computer only.",
+       networkToggle: "Allow other devices on this network",
+       networkHelp: "Listens on 0.0.0.0 instead of 127.0.0.1. Other devices connect with the API key; your system may ask you to allow incoming connections.",
+@@ -336,6 +338,8 @@
+       linkError: "Compass portalı açılamadı. Murshid’in çalıştığını kontrol edip tekrar dene.",
+       linkActive: "Plan bağlandı",
+       linkShare: "Pi Web ve diğer yerel uygulamalar Compass’ı kullanabilsin",
++      lightShare: "Pi ve diğer yerel uygulamalar Compass Light’ı kullanabilsin",
++      lightHelp: "Light, WebBrain uzantısıyla aynı ücretsiz haftalık kotayı kullanır. Max kapalı kalır.",
+       linkPending: "Yerel modeller bekleniyor. Bir dakika içinde görünmezlerse kullanımı yenileyip tekrar dene.",
+       linkShared: "Yerel listede compass ve compass-max hazır. Pi Web bu listeyi otomatik kontrol eder.",
+       linkSession: "Planı geri taşımak için diğer tarayıcıda Compass portalını açıp Attach here düğmesine bas.",
+@@ -503,9 +507,9 @@
+       language: "Dil",
+       ideTitle: "Developer IDE",
+       ideEnable: "Pi Web’i etkinleştir",
+-      ideSetup: "Pi Web bu hesaba kurulur (yaklaşık 600 MB) ve sistem tepsisi menüsüne eklenir. Gerekirse Companion kendi Node.js ve npm kopyasını indirir.",
+-      ideModels: "Modeller WebBrain Companion sağlayıcısı altında otomatik olarak eşitlenir. Compass kullanılabiliyorsa yeni sohbetlerde varsayılan model olur.",
+-      ideAccess: "Pi Web ayrı bir profil kullanır. Kişisel Pi ayarların ve oturumların değişmez. Ajan dosyaları okuyup düzenleyebilir ve komut çalıştırabilir. Pi Web açıkken bu bilgisayardaki diğer uygulamalar da ona erişebilir.",
++      ideSetup: "Pi Web, Murshid OS’te kurulu gelir. Bu ayarı açtığında menüde Developer IDE görünür.",
++      ideModels: "WebBrain Companion üzerinden kullanılabiliyorsa yeni Pi profillerinde Compass Light seçilir. Kendi model seçimin korunur.",
++      ideAccess: "Pi ve Pi Web varsayılan olarak aynı canlı oturum profilini kullanır. Ajan dosya düzenleyip komut çalıştırabilir. Pi Web açıkken bu bilgisayardaki diğer uygulamalar da ona erişebilir.",
+       ideTray: "Developer IDE’yi sistem tepsisi menüsünden açabilirsin. Bu ayarı kapattığında Pi Web kurulu kalır, profili ve oturumları korunur.",
+       ideStarting: "Pi Web başlatılıyor…",
+       ideOpen: "Tarayıcıda aç",
+@@ -513,7 +517,7 @@
+       compassServeTitle: "WebBrain Compass",
+       compassServe: "WebBrain Compass'ı bu bilgisayardaki uygulamalara sun",
+       compassServeHelp: "Bu bilgisayardaki uygulamalar haftalık kotanla compass ve compass-max modellerini kullanabilir.",
+-      compassServePaid: "Compass’ı diğer uygulamalara sunmak için ücretli plan gerekir. WebBrain uzantısı ve sesli komutlar ücretsiz plana dahildir.",
++      compassServePaid: "Bu cihazda yerel uygulamalar için Compass erişimi yok. WebBrain uzantısını ve sesli komutları kullanabilirsin.",
+       compassServeNetwork: "Önce ağ erişimini kapat: Compass yalnızca bu bilgisayara sunulur.",
+       networkToggle: "Bu ağdaki diğer cihazlara izin ver",
+       networkHelp: "127.0.0.1 yerine 0.0.0.0'da dinler. Diğer cihazlar API anahtarıyla bağlanır; sistemin gelen bağlantılara izin vermeni isteyebilir.",
+@@ -1330,6 +1334,13 @@
+
+   function compassSharing() {
+     const s = state;
++    if (s.compass_light_available) {
++      return `<div class="opts">
++        <label class="toggle"><input type="checkbox" data-change="serve-compass-light"
++          ${s.serve_compass_light ? "checked" : ""} ${s.network ? "disabled" : ""}>${t("lightShare")}</label>
++        <p class="sheet-note">${t(s.network ? "compassServeNetwork" : "lightHelp")}</p>
++      </div>`;
++    }
+     const canShare = hasCompassPlan() && s.compass_can_connect && !s.network;
+     const published = ["compass", "compass-max"].every(id => s.models?.includes(id));
+     const help = s.network ? "compassServeNetwork" : !canShare ? "compassServePaid"
+@@ -1352,6 +1363,7 @@
+     }
+     const waiting = state.compass_connecting;
+     return `<div class="compass-link">
++      ${state.compass_light_available ? compassSharing() : ""}
+       <strong>${t("linkCompass")}</strong>
+       <p>${t("linkInstructions")}</p>
+       <p class="sheet-note">${t("linkTransfer")}</p>
+@@ -1911,6 +1923,7 @@
+       case "developer-ide": changeIDE(v ? "enable" : "disable"); break;
+       case "network": run(api("PATCH", "/settings", { network: v })); break;
+       case "serve-compass": run(api("PATCH", "/settings", { serve_compass: v })); break;
++      case "serve-compass-light": run(api("PATCH", "/settings", { serve_compass_light: v })); break;
+       case "auto-update": run(api("PATCH", "/settings", { auto_update: v })); break;
+       case "show-all-usage": run(api("PATCH", "/settings", { show_all_usage: v })); break;
+       case "language": lang = v; state.language = v; run(api("PATCH", "/settings", { language: v })); el.blur(); reRender(); break;
+diff --git a/internal/settings/settings.go b/internal/settings/settings.go
+index b8cdbaf44912c72d4f665ed6feec5221bf92b15c..634657ec9c6043d6282633e3f957007b14245234 100644
+--- a/internal/settings/settings.go
++++ b/internal/settings/settings.go
+@@ -104,6 +104,8 @@ type Settings struct {
+ 	// proxy, so programs on this computer can use the plan as a model.
+ 	// Paid plans only, and never while network access is on.
+ 	ServeCompass bool `json:"serve_compass,omitempty"`
++	// Opting out of free Light never opts a paid plan in or out.
++	DisableCompassLight bool `json:"disable_compass_light,omitempty"`
+ 	// CompassShared is set when Murshid hands over the WebBrain extension's
+ 	// device id, the identity its cloud requests use. Only then does the
+ 	// panel offer sign-up and billing: a generated id would buy credit for

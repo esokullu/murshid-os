@@ -50,7 +50,7 @@ Companion, Murshid’in varsayılan profilindeki WebBrain uzantısıyla aynı ci
 1. Pembe Companion simgesine sağ tıkla. **WebBrain Compass → Sign in with email** seç. Aynı ekrana panelde **Abonelik ekle → WebBrain Compass** yoluyla da ulaşabilirsin.
 2. Compass portalına faturanın geldiği e-posta adresini gir. **Send magic link** düğmesine bas ve e-postadaki bağlantıyı aç.
 3. **Attach here** planı bu oturuma taşır. **Önceki tarayıcı ücretli erişimini kaybeder ve profil eşitlemesi durur.** Taşımak istiyorsan portaldaki bu düğmeye bas. Companion beş dakika boyunca on saniyede bir kontrol eder. Süre dolarsa **Yenile** seçeneğini kullan.
-4. Pi Web’de kullanmak için **Plan bağlandı** yazısını gördüğünde **Pi Web ve diğer yerel uygulamalar Compass’ı kullanabilsin** seçeneğini aç. Bu izin başlangıçta kapalıdır. Ağ üzerinden paylaşım kapalı olmalıdır. Yerel uygulamalar `compass` ve `compass-max` ile haftalık kotanı kullanabilir.
+4. Ücretli planını Pi’de kullanmak için **Plan bağlandı** yazısını gördüğünde **Pi Web ve diğer yerel uygulamalar Compass’ı kullanabilsin** seçeneğini aç. Bu izin başlangıçta kapalıdır. Ağ üzerinden paylaşım kapalı olmalıdır. Yerel uygulamalar Light (`compass`) ve Max (`compass-max`) ile haftalık kotanı kullanabilir.
 
 **Sistemi tamamen kapattığında** canlı profil ve yerel izinler silinir. Sunucudaki abonelik eski tarayıcıya kendiliğinden dönmez. Kullanacağın tarayıcıda Compass portalını açıp planı **Attach here** ile tekrar bağla. Profil eşitlemesi için yeniden giriş gerekebilir.
 
@@ -60,11 +60,14 @@ Companion, Murshid’in varsayılan profilindeki WebBrain uzantısıyla aynı ci
 
 UTM’de birden fazla kalıp varsa **Murshid OS ARM64 Fast - Pi Ready** bu özelliği içeren test makinesidir. Yeni bir kalıp derlediysen [Companion ayarlarında](docs/tests/pi-default-arm64.png) **Developer IDE** altında **Ready · 0.26.1** yazısını kontrol et. Önceden oluşturulmuş UTM paketleri ISO yeniden derlendiğinde değişmez.
 
-- **Terminalde** proje dizinine geçip `pi` çalıştır. `pi-web` komutu da kullanılabilir. Bu iki komut Pi’nin normal kullanıcı profilini kullanır.
-- **Companion modelleriyle** çalışmak için pembe simgeye sağ tıkla ve **Developer IDE** seç. Pi Web, Murshid’de yeni sekmede açılır. Companion kendi Pi profilinde model listesini günceller. Compass paylaşımına izin verdiysen yeni sohbetlerde varsayılan model Compass olur.
+- **Terminalde** proje dizinine geçip `pi` veya `pi-web` çalıştır. Yeni oturumda iki komut da Companion’ın Pi profilini kullanır. Kendi `~/.pi/agent` dizinin varsa veya `PI_CODING_AGENT_DIR` ayarladıysan terminaldeki seçimin korunur.
+- **Pi Web’i açmak için** pembe simgeye sağ tıkla ve **Developer IDE** seç. Pi Web, Murshid’de yeni sekmede açılır.
+- **Model seçimi** için Companion, kullanılabilir modelleri Pi Web kapalıyken de günceller. Yeni profilde erişim varsa **WebBrain Companion → WebBrain Compass Light** seçilir. Başka bir model seçersen yeniden açtığında seçimin korunur.
 - **Durdurmak için** Companion menüsünden **Stop Developer IDE** seç. Terminalden başlattığın sunucuyu o terminalde Ctrl+C ile durdurabilirsin.
 
-Pi Web sunucusu sen açınca başlar. **Enable Pi Web** ayarını kapatırsan Companion menüsündeki kısayol gizlenir. Kapalıyken panel genel kurulum bilgisini gösterir. Murshid OS’te yeniden etkinleştirmek için indirme gerekmez.
+**Free oturumunda Light** için Cloud’un Murshid OS’e izin vermesi gerekir. Mevcut Cloud sürümü ücretsiz Companion isteklerini reddediyor. İzin verildiğinde yalnızca Light otomatik açılır ve yerel uygulamalar WebBrain uzantısıyla aynı haftalık kotayı kullanır. **Pi ve diğer yerel uygulamalar Compass Light’ı kullanabilsin** seçeneğiyle bunu kapatabilirsin. Ağ paylaşımı açıkken Compass yerel uygulamalara sunulmaz.
+
+Pi Web sunucusu sen açınca başlar. **Enable Pi Web** ayarını kapatırsan Companion menüsündeki kısayol gizlenir. Murshid OS’te yeniden etkinleştirmek için indirme gerekmez.
 
 Pi Web’e varsayılan olarak yalnızca bu bilgisayardan erişilebilir. Pi, oturum kullanıcısının yetkileriyle dosya düzenleyip komut çalıştırabilir. Sistemi tamamen kapattığında sohbetler, ayarlar ve RAM’deki proje dosyaları silinir. Saklamak istediğin çalışmaları önceden dışarı aktar. Sonraki açılışta her iki araç yine kurulu gelir.
 
