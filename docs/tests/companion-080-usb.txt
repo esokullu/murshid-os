@@ -1,0 +1,65 @@
+Boot 1 · guest agent ready after 15.9s
+OK     Fast USB initramfs, bios firmware, /dev/sda mounted read-only
+OK     Murshid OS and early Hermes service
+OK     Offline Murshid opens directly into Hermes
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion running from the OS image
+OK     Matching Murshid fallback
+OK     Companion loopback service
+OK     WebBrain Companion 0.8.0-murshid-os with Pi Web settings
+OK     Installed Hermes renderer
+OK     Bubblewrap namespace
+OK     One local gateway
+OK     Hermes on loopback
+OK     Closing a floating window focuses the remaining terminal
+OK     Last floating window closed, focus returned to Murshid automatically
+OK     Floating terminal and return via Murshid OS logo
+OK     Desktop survives compositor minimize
+OK     Wrote marker in .
+OK     Wrote marker in .config/Murshid
+OK     Wrote marker in .config/webbrain-companion
+OK     Wrote marker in .hermes
+Verified guest after 140.4s in software emulation
+Boot 2 · guest agent ready after 14.6s
+OK     Fast USB initramfs, uefi firmware, /dev/sda mounted read-only
+OK     Murshid OS and early Hermes service
+OK     Offline Murshid opens directly into Hermes
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion running from the OS image
+OK     Matching Murshid fallback
+OK     Companion loopback service
+OK     WebBrain Companion 0.8.0-murshid-os with Pi Web settings
+OK     Installed Hermes renderer
+OK     Bubblewrap namespace
+OK     One local gateway
+OK     Hermes on loopback
+OK     Closing a floating window focuses the remaining terminal
+OK     Last floating window closed, focus returned to Murshid automatically
+OK     Floating terminal and return via Murshid OS logo
+OK     Desktop survives compositor minimize
+OK     No surviving marker in .
+OK     No surviving marker in .config/Murshid
+OK     No surviving marker in .config/webbrain-companion
+OK     No surviving marker in .hermes
+Verified guest after 127.0s in software emulation
+PASS   Offline USB cold boot (both)

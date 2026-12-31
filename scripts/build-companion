@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Use committed WebBrain sources and keep the Hermes changes local to the OS.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+arch=${ARCH:-amd64}
+case "$arch" in
+    amd64|arm64) ;;
+    *) echo "ARCH must be amd64 or arm64" >&2; exit 2 ;;
+esac
+webbrain=${WEBBRAIN_DIR:-"$PWD/../webbrain2"}
+rev=470b72274e1bf7d768c97047ddb821589a97a8a3
+# The patched live image must not self-update to a standalone Companion.
+version=0.8.0-murshid-os
+mkdir -p .work/cache
+src=$(mktemp -d .work/companion.XXXXXXXX)
+trap 'rm -rf "$src"' EXIT
+git -C "$webbrain" archive "$rev:apps/webbrain-systray" | tar xf - -C "$src"
+git apply --directory="$src" companion/hermes-tray.patch
+git apply --directory="$src" companion/compass-connect.patch
+if [ "${TEST_COMPANION:-0}" = 1 ]; then
+    (cd "$src" && CGO_ENABLED=0 go test ./...)
+    node scripts/test-compass.cjs "$src/internal/panel/assets"
+fi
+out="$PWD/.work/cache/webbrain-companion-$arch"
+(cd "$src" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -buildvcs=false -trimpath \
+    -ldflags="-s -w -X main.version=$version" -o "$out" .)

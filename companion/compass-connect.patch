@@ -1,0 +1,885 @@
+diff --git a/internal/app/app.go b/internal/app/app.go
+index 60fb72e896618df2ff28211e740d87615e8a3637..5369df7a05fc3b4206f14ff489d2c7bff5828125 100644
+--- a/internal/app/app.go
++++ b/internal/app/app.go
+@@ -62,6 +62,8 @@ type App struct {
+ 	// started with: a new id has to replace the old forwarder, not reuse it.
+ 	compassMu   sync.Mutex
+ 	compassGUID string
++	// Retry a failed proxy config write on the next usage refresh.
++	compassPublishFailed bool
+
+ 	mu        sync.Mutex
+ 	creds     []core.Credential
+@@ -74,6 +76,12 @@ type App struct {
+ 	quotaBusy bool
+ 	hermes    hermesState
+
++	// Guarded by mu alongside the current usage and shared browser identity.
++	compassCheck *compassCheck
++	compassRead  uint64
++	openPortal   func(string) error
++	fetchCompass func(context.Context, string) compass.State
++
+ 	subsMu sync.Mutex
+ 	subs   map[chan struct{}]struct{}
+
+@@ -119,7 +127,9 @@ func New(version string, store *settings.Store) *App {
+ 		logins:  map[string]*login{},
+ 		subs:    map[chan struct{}]struct{}{},
+
+-		internalKey: "wbc-local-" + settings.RandomSecret(),
++		openPortal:   osutil.OpenURL,
++		fetchCompass: compass.Fetch,
++		internalKey:  "wbc-local-" + settings.RandomSecret(),
+ 	}
+ 	a.ctx, a.cancel = context.WithCancel(context.Background())
+ 	a.upd.kick = make(chan struct{}, 1)
+@@ -170,7 +180,9 @@ func (a *App) publishUpstreamsLocked() {
+ 	merged := append([]core.LocalUpstream(nil), a.localUp...)
+ 	merged = append(merged, a.compassUp...)
+ 	a.upMu.Unlock()
+-	if err := a.Proxy.SetLocal(merged); err != nil {
++	err := a.Proxy.SetLocal(merged)
++	a.compassPublishFailed = err != nil
++	if err != nil {
+ 		logx.Printf("compass: publish upstreams: %v", err)
+ 	}
+ }
+@@ -200,11 +212,11 @@ func (a *App) SyncCompassServe() {
+ // desiredCompassGUID is the device id Compass should be served for, or "" when
+ // it should not be served at all. Callers hold restartMu and compassMu.
+ func (a *App) desiredCompassGUID() string {
+-	s := a.Store.Get()
+ 	a.mu.Lock()
+-	tier := a.compass.Tier
++	s := a.Store.Get()
++	paid := a.compass.Paid()
+ 	a.mu.Unlock()
+-	if s.ServeCompass && tier != "" && tier != "free" && !s.Network {
++	if s.ServeCompass && paid && !s.Network {
+ 		return s.CompassGuid
+ 	}
+ 	return ""
+@@ -214,6 +226,10 @@ func (a *App) desiredCompassGUID() string {
+ // compassMu; the return value reports whether anything moved.
+ func (a *App) syncCompassLocked(wantGUID string) bool {
+ 	if a.compassSrv != nil && wantGUID != "" && a.compassGUID == wantGUID {
++		if a.compassPublishFailed {
++			a.publishUpstreamsLocked()
++			return true
++		}
+ 		return false
+ 	}
+ 	if a.compassSrv != nil {
+@@ -414,11 +430,32 @@ func (a *App) loop() {
+ // RefreshCompass re-reads the WebBrain Compass weekly usage for this machine.
+ // A failed read keeps the last good numbers for a while, like a subscription's.
+ func (a *App) RefreshCompass() {
++	a.refreshCompass(a.ctx)
++}
++
++func (a *App) refreshCompass(parent context.Context) {
++	a.mu.Lock()
++	if parent.Err() != nil {
++		a.mu.Unlock()
++		return
++	}
+ 	guid := a.Store.Get().CompassGuid
+-	ctx, cancel := context.WithTimeout(a.ctx, 30*time.Second)
++	a.compassRead++
++	read := a.compassRead
++	a.mu.Unlock()
++	ctx, cancel := context.WithTimeout(parent, 30*time.Second)
+ 	defer cancel()
+-	st := compass.Fetch(ctx, guid)
++	st := a.fetchCompass(ctx, guid)
+ 	a.mu.Lock()
++	// A late /usage result must not overwrite a newer refresh or grant
++	// another live session the previous device's paid state.
++	if read != a.compassRead || parent.Err() != nil || guid != a.Store.Get().CompassGuid {
++		a.mu.Unlock()
++		return
++	}
++	if st.Paid() {
++		a.stopCompassCheckLocked()
++	}
+ 	if st.Status == "error" && a.compass.Status == "ok" && time.Since(a.compass.FetchedAt) < 30*time.Minute {
+ 		a.compass.Error = st.Error
+ 	} else {
+diff --git a/internal/app/compass_connect.go b/internal/app/compass_connect.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..8de655abec4051e6a3b33aaaf36b996f7f4da0e7
+--- /dev/null
++++ b/internal/app/compass_connect.go
+@@ -0,0 +1,90 @@
++package app
++
++import (
++	"context"
++	"errors"
++	"time"
++
++	"github.com/esokullu/webbrain-systray/internal/compass"
++	"github.com/esokullu/webbrain-systray/internal/settings"
++)
++
++// Only the portal handles email, authentication and attaching a subscription.
++// The desktop can open that page and watch its own /usage report.
++type compassCheck struct {
++	cancel context.CancelFunc
++}
++
++func (a *App) compassAction(action string) error {
++	a.mu.Lock()
++	defer a.mu.Unlock()
++	if action == "cancel" {
++		a.stopCompassCheckLocked()
++	} else {
++		s := a.Store.Get()
++		if a.Headless || a.ctx.Err() != nil || !s.CompassShared || !compass.ValidSessionGuid(s.CompassGuid) {
++			return errors.New("Waiting for Murshid to share its device ID")
++		}
++		if a.compassCheck != nil {
++			return errors.New("Already checking for a subscription")
++		}
++		if err := a.openPortal(compass.PortalURL(s.CompassGuid)); err != nil {
++			return errors.New("Could not open the browser")
++		}
++		ctx, cancel := context.WithTimeout(a.ctx, 5*time.Minute)
++		a.compassCheck = &compassCheck{cancel}
++		go a.pollCompass(ctx, a.compassCheck)
++	}
++	return nil
++}
++
++func (a *App) stopCompassCheckLocked() {
++	if a.compassCheck != nil {
++		a.compassCheck.cancel()
++		a.compassCheck = nil
++	}
++}
++
++func (a *App) pollCompass(ctx context.Context, check *compassCheck) {
++	tick := time.NewTicker(10 * time.Second)
++	defer tick.Stop()
++	for {
++		select {
++		case <-ctx.Done():
++			a.mu.Lock()
++			if a.compassCheck != check {
++				a.mu.Unlock()
++				return
++			}
++			a.stopCompassCheckLocked()
++			a.mu.Unlock()
++			a.changed()
++			return
++		case <-tick.C:
++			a.refreshCompass(ctx)
++		}
++	}
++}
++
++func (a *App) setCompassDevice(guid string) error {
++	a.mu.Lock()
++	replaced := a.Store.Get().CompassGuid != guid
++	_, err := a.Store.Update(func(s *settings.Settings) {
++		s.CompassGuid = guid
++		s.CompassShared = true
++		if replaced {
++			s.ServeCompass = false
++		}
++	})
++	if err == nil && replaced {
++		a.stopCompassCheckLocked()
++		a.compassRead++
++		a.compass = compass.State{Status: "loading"}
++	}
++	a.mu.Unlock()
++	if err == nil && replaced {
++		a.SyncCompassServe()
++		a.changed()
++	}
++	return err
++}
+diff --git a/internal/app/compass_connect_test.go b/internal/app/compass_connect_test.go
+new file mode 100644
+index 0000000000000000000000000000000000000000..768b39fed0b8ffecec3a0c2c55748f22ef7231b7
+--- /dev/null
++++ b/internal/app/compass_connect_test.go
+@@ -0,0 +1,198 @@
++package app
++
++import (
++	"context"
++	"errors"
++	"net/http/httptest"
++	"strings"
++	"sync/atomic"
++	"testing"
++	"testing/synctest"
++	"time"
++
++	"github.com/esokullu/webbrain-systray/internal/compass"
++	"github.com/esokullu/webbrain-systray/internal/settings"
++)
++
++const sessionGUID = "36e5c5e1-e2e7-48c2-a3c9-07c9ac90c09b"
++
++func TestCompassConnectPanel(t *testing.T) {
++	a, e := speechTestApp(t)
++	key := a.Store.Get().PanelToken
++	var opened []string
++	a.openPortal = func(u string) error { opened = append(opened, u); return nil }
++	a.fetchCompass = func(context.Context, string) compass.State { return compass.State{Status: "ok", Tier: "free"} }
++	request := func(action, token, origin, body string, want int) {
++		t.Helper()
++		r := httptest.NewRequest("POST", "http://127.0.0.1:8327/companion/api/compass/"+action, strings.NewReader(body))
++		r.RemoteAddr = "127.0.0.1:1234"
++		r.Header.Set("X-Companion-Key", token)
++		r.Header.Set("Origin", origin)
++		w := httptest.NewRecorder()
++		e.ServeHTTP(w, r)
++		if w.Code != want {
++			t.Fatalf("%s: got %d, want %d", action, w.Code, want)
++		}
++	}
++	for _, action := range []string{"connect", "cancel"} {
++		request(action, "", "", "", 401)
++		request(action, a.Store.Get().APIKey, "", "", 401)
++		request(action, key, "https://example.org", "", 403)
++		request(action, key, "", `{"url":"https://example.org","email":"test@example.org"}`, 400)
++		request(action+"?url=https://example.org", key, "", "", 400)
++	}
++	if a.Snapshot().CompassCanConnect {
++		t.Fatal("Companion's own id offered before Murshid handoff")
++	}
++	request("connect", key, "", "", 409)
++	for _, guid := range []string{"36e5c5e1-e2e7-58c2-a3c9-07c9ac90c09b", "36e5c5e1-e2e7-48c2-c3c9-07c9ac90c09b"} {
++		request("device", key, "", `{"guid":"`+guid+`"}`, 400)
++	}
++	request("device", key, "", `{"guid":"`+sessionGUID+`"}`, 200)
++	if !a.Snapshot().CompassCanConnect {
++		t.Fatal("missing billing action after handoff")
++	}
++	request("connect", key, "", "", 200)
++	request("connect", key, "", "", 409)
++	if len(opened) != 1 || opened[0] != "https://api.webbrain.one/portal?client_reference_id="+sessionGUID || !a.Snapshot().CompassConnecting {
++		t.Fatal("expected one portal handoff for this live session")
++	}
++	request("cancel", key, "", "", 200)
++	if a.Snapshot().CompassConnecting || a.Store.Get().CompassGuid != sessionGUID {
++		t.Fatal("cancel must only stop polling")
++	}
++	a.openPortal = func(string) error { return errors.New("browser error") }
++	request("connect", key, "", "", 409)
++	if a.Snapshot().CompassConnecting {
++		t.Fatal("watch left behind when the browser could not open")
++	}
++}
++
++func TestCompassConnectPolling(t *testing.T) {
++	synctest.Test(t, func(t *testing.T) {
++		a, _ := speechTestApp(t)
++		a.openPortal = func(string) error { return nil }
++		if err := a.setCompassDevice(sessionGUID); err != nil {
++			t.Fatal(err)
++		}
++		var reads atomic.Int32
++		a.fetchCompass = func(ctx context.Context, id string) compass.State {
++			if id != sessionGUID {
++				t.Error("polled the wrong device")
++			}
++			switch reads.Add(1) {
++			case 1:
++				return compass.State{Status: "error"}
++			case 2:
++				return compass.State{Status: "ok", Tier: "free"}
++			default:
++				return compass.State{Status: "ok", Tier: "plus"}
++			}
++		}
++		if err := a.compassAction("connect"); err != nil {
++			t.Fatal(err)
++		}
++		time.Sleep(21 * time.Second)
++		if !a.Snapshot().CompassConnecting || reads.Load() != 2 {
++			t.Fatal("stopped after a temporary error or a free tier")
++		}
++		time.Sleep(6 * time.Minute)
++		synctest.Wait()
++		s := a.Snapshot()
++		if reads.Load() != 3 || s.CompassConnecting || !s.CompassCanConnect || s.Compass.Tier != "plus" || s.ServeCompass {
++			t.Fatal("a paid plan should end polling without enabling sharing")
++		}
++		reads.Store(0)
++		a.fetchCompass = func(context.Context, string) compass.State {
++			reads.Add(1)
++			return compass.State{Status: "ok", Tier: "free"}
++		}
++		if err := a.compassAction("connect"); err != nil {
++			t.Fatal(err)
++		}
++		time.Sleep(6 * time.Minute)
++		synctest.Wait()
++		if a.Snapshot().CompassConnecting || reads.Load() < 29 || reads.Load() > 30 {
++			t.Fatalf("expected a five-minute cutoff, got %d reads", reads.Load())
++		}
++	})
++}
++
++func TestCompassConnectDeviceReplacement(t *testing.T) {
++	a, _ := speechTestApp(t)
++	a.openPortal = func(string) error { return nil }
++	if err := a.setCompassDevice(sessionGUID); err != nil {
++		t.Fatal(err)
++	}
++	if _, err := a.Store.Update(func(s *settings.Settings) { s.ServeCompass = true }); err != nil {
++		t.Fatal(err)
++	}
++	a.compass = compass.State{Status: "ok", Tier: "paid", FetchedAt: time.Now()}
++	entered, finish, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
++	a.fetchCompass = func(context.Context, string) compass.State {
++		close(entered)
++		<-finish
++		return compass.State{Status: "ok", Tier: "paid"}
++	}
++	if err := a.compassAction("connect"); err != nil {
++		t.Fatal(err)
++	}
++	go func() { a.RefreshCompass(); close(done) }()
++	<-entered
++	if err := a.setCompassDevice(compass.NewGuid()); err != nil {
++		t.Fatal(err)
++	}
++	close(finish)
++	<-done
++	if s := a.Snapshot(); s.CompassConnecting || s.Compass.Tier != "" || s.ServeCompass || a.compassSrv != nil {
++		t.Fatal("old device's paid state or poll survived replacement")
++	}
++}
++
++func TestCompassLocalSharing(t *testing.T) {
++	a, e := speechTestApp(t)
++	if err := a.setCompassDevice(sessionGUID); err != nil {
++		t.Fatal(err)
++	}
++	share := func(want int) {
++		t.Helper()
++		r := httptest.NewRequest("PATCH", "http://127.0.0.1:8327/companion/api/settings", strings.NewReader(`{"serve_compass":true}`))
++		r.RemoteAddr = "127.0.0.1:1234"
++		r.Header.Set("X-Companion-Key", a.Store.Get().PanelToken)
++		w := httptest.NewRecorder()
++		e.ServeHTTP(w, r)
++		if w.Code != want {
++			t.Fatalf("share: got %d, want %d", w.Code, want)
++		}
++	}
++	tier := "free"
++	a.fetchCompass = func(context.Context, string) compass.State {
++		return compass.State{Status: "ok", Tier: tier}
++	}
++	a.RefreshCompass()
++	share(409)
++	tier = "paid"
++	a.RefreshCompass()
++	if a.compassSrv != nil || a.Snapshot().ServeCompass {
++		t.Fatal("paid access started sharing without consent")
++	}
++	share(200)
++	srv := a.compassSrv
++	if srv == nil {
++		t.Fatal("missing local forwarder")
++	}
++	t.Cleanup(func() { _ = srv.Close() })
++	if len(a.compassUp) != 1 || len(a.compassUp[0].Models) != 2 || a.compassUp[0].Models[0].Alias != "compass" || a.compassUp[0].Models[1].Alias != "compass-max" {
++		t.Fatal("unexpected local Compass models")
++	}
++	a.compassPublishFailed = true
++	a.RefreshCompass()
++	if a.compassPublishFailed || srv != a.compassSrv {
++		t.Fatal("retry should publish the same forwarder")
++	}
++	tier = "free"
++	a.RefreshCompass()
++	if a.compassSrv != nil || len(a.compassUp) != 0 {
++		t.Fatal("Compass still shared after plan loss")
++	}
++}
+diff --git a/internal/app/menu.go b/internal/app/menu.go
+index f87bb692f7bfd535d32c45ccf8ff586ab6731fee..d78d3d0d6938e5e7239f550dcd5fd878aab6cdca 100644
+--- a/internal/app/menu.go
++++ b/internal/app/menu.go
+@@ -185,6 +185,12 @@ func usageLine(row quota.Row) string {
+ // share of its weekly allowance left, or why there is none to show.
+ func compassItem(act MenuActions, s Snapshot) tray.Item {
+ 	name := i18n.T("compass")
++	if s.Compass.Status == "ok" {
++		switch s.Compass.Tier {
++		case "free", "paid", "plus":
++			name += " · " + i18n.T("compass_"+s.Compass.Tier)
++		}
++	}
+ 	open := func() { act.OpenPanel("compass") }
+ 	switch s.Compass.Status {
+ 	case "loading":
+diff --git a/internal/app/menu_test.go b/internal/app/menu_test.go
+index 30077d22d15e73143cc1ea085b3bc5827697226a..e0b28704ccf68fcbce61225c68578b4a61b4abc3 100644
+--- a/internal/app/menu_test.go
++++ b/internal/app/menu_test.go
+@@ -125,7 +125,7 @@ func TestCompassItem(t *testing.T) {
+ 	s := Snapshot{}
+ 	s.Compass = compass.State{Status: "ok", Tier: "plus", WeeklyUsedUSD: 10, WeeklyLimitUSD: 50, NextResetAt: at(2 * time.Hour)}
+ 	it := compassItem(act, s)
+-	if !strings.Contains(it.Title, "WebBrain Compass") || !strings.Contains(it.Title, "80%") {
++	if !strings.Contains(it.Title, "WebBrain Compass · Plus") || !strings.Contains(it.Title, "80%") {
+ 		t.Fatalf("compass line %q", it.Title)
+ 	}
+ 	it.OnClick()
+diff --git a/internal/app/routes.go b/internal/app/routes.go
+index c1ec8beed2cd02112ec71824a45117d382bdc0f0..70bcbdad9defd953706d5c7dd01a9dfc5afe0d6f 100644
+--- a/internal/app/routes.go
++++ b/internal/app/routes.go
+@@ -319,6 +319,20 @@ func (a *App) routes(e *gin.Engine) {
+ 		}()
+ 		c.JSON(http.StatusOK, gin.H{"ok": true})
+ 	})
++	for _, action := range []string{"connect", "cancel"} {
++		api.POST("/compass/"+action, func(c *gin.Context) {
++			if c.Request.ContentLength != 0 || c.Request.URL.RawQuery != "" {
++				fail(c, http.StatusBadRequest, errors.New("expected an empty request"))
++				return
++			}
++			if err := a.compassAction(action); err != nil {
++				fail(c, http.StatusConflict, err)
++				return
++			}
++			a.changed()
++			c.JSON(http.StatusOK, gin.H{"ok": true})
++		})
++	}
+ 	api.POST("/compass/refresh", func(c *gin.Context) {
+ 		go a.RefreshCompass()
+ 		c.JSON(http.StatusOK, gin.H{"ok": true})
+@@ -335,14 +349,11 @@ func (a *App) routes(e *gin.Engine) {
+ 			return
+ 		}
+ 		guid := strings.ToLower(strings.TrimSpace(req.Guid))
+-		if !compass.ValidGuid(guid) {
++		if !compass.ValidSessionGuid(guid) {
+ 			fail(c, http.StatusBadRequest, errors.New("not a device id"))
+ 			return
+ 		}
+-		if _, err := a.Store.Update(func(s *settings.Settings) {
+-			s.CompassGuid = guid
+-			s.CompassShared = true
+-		}); err != nil {
++		if err := a.setCompassDevice(guid); err != nil {
+ 			fail(c, http.StatusInternalServerError, err)
+ 			return
+ 		}
+@@ -565,20 +576,21 @@ func (a *App) routes(e *gin.Engine) {
+ 		}
+ 		if req.ServeCompass != nil {
+ 			on := *req.ServeCompass
+-			if on {
+-				a.mu.Lock()
+-				tier := a.compass.Tier
++			// A device handoff must not race the opt-in for the old plan.
++			a.mu.Lock()
++			if on && !a.compass.Paid() {
+ 				a.mu.Unlock()
+-				if tier == "" || tier == "free" {
+-					fail(c, http.StatusConflict, errors.New("WebBrain Compass on this computer needs a paid plan"))
+-					return
+-				}
+-				if a.Store.Get().Network {
+-					fail(c, http.StatusConflict, errors.New("turn network access off before serving WebBrain Compass"))
+-					return
+-				}
++				fail(c, http.StatusConflict, errors.New("WebBrain Compass on this computer needs a paid plan"))
++				return
++			}
++			if on && a.Store.Get().Network {
++				a.mu.Unlock()
++				fail(c, http.StatusConflict, errors.New("turn network access off before serving WebBrain Compass"))
++				return
+ 			}
+-			if _, err := a.Store.Update(func(s *settings.Settings) { s.ServeCompass = on }); err != nil {
++			_, err := a.Store.Update(func(s *settings.Settings) { s.ServeCompass = on })
++			a.mu.Unlock()
++			if err != nil {
+ 				fail(c, http.StatusInternalServerError, err)
+ 				return
+ 			}
+diff --git a/internal/app/snapshot.go b/internal/app/snapshot.go
+index 562cca757a86cc3cc87aeff7c58c226c4692fe28..67c6543ffdacf1263d63e4583bae26ff1161cd4d 100644
+--- a/internal/app/snapshot.go
++++ b/internal/app/snapshot.go
+@@ -53,6 +53,9 @@ type Snapshot struct {
+ 	Compass          compass.State `json:"compass"`
+ 	CompassSubscribe string        `json:"compass_subscribe_url,omitempty"`
+ 	CompassAccount   string        `json:"compass_account_url,omitempty"`
++	// Subscription recovery is available for Murshid's random session id.
++	CompassCanConnect bool `json:"compass_can_connect"`
++	CompassConnecting bool `json:"compass_connecting"`
+ 	// ServeCompass is the saved switch; the panel offers it only on a paid plan
+ 	// with network access off.
+ 	ServeCompass bool `json:"serve_compass,omitempty"`
+@@ -107,7 +110,6 @@ func (a *App) Snapshot() Snapshot {
+ 		OS:           runtime.GOOS,
+ 		Welcomed:     s.Welcomed,
+ 		ShowAllUsage: s.ShowAllUsage,
+-		ServeCompass: s.ServeCompass,
+ 		LocalContext: s.Local.Context,
+ 		Update:       a.UpdateStatus(),
+ 	}
+@@ -117,19 +119,22 @@ func (a *App) Snapshot() Snapshot {
+ 	snap.Speech.Engine = s.SpeechEngine
+ 	snap.Speech.CUDAAvailable = speech.SupportsCUDA(snap.Local.System)
+ 	snap.Decision.Endpoint = base + "/companion/v1/decide"
+-	// Checkout only when the tracked id is the inference identity Murshid
+-	// shared; the panel hides the links otherwise.
+-	if s.CompassShared && s.CompassGuid != "" {
+-		snap.CompassSubscribe = compass.SubscribeURL(s.CompassGuid)
+-		snap.CompassAccount = compass.AccountURL(s.CompassGuid)
+-	}
+ 	if snap.Network {
+ 		snap.NetworkURLs = networkURLs(port)
+ 	}
+ 	a.mu.Lock()
+ 	snap.Accounts = accounts.FromCredentials(a.creds, a.quotas)
+ 	snap.AccountsError = a.credsErr
++	// Read the billing identity and its usage under the same lock.
++	s = a.Store.Get()
++	snap.ServeCompass = s.ServeCompass
+ 	snap.Compass = a.compass
++	snap.CompassConnecting = a.compassCheck != nil
++	snap.CompassCanConnect = !a.Headless && s.CompassShared && compass.ValidSessionGuid(s.CompassGuid)
++	if snap.CompassCanConnect {
++		snap.CompassSubscribe = compass.SubscribeURL(s.CompassGuid)
++		snap.CompassAccount = compass.AccountURL(s.CompassGuid)
++	}
+ 	snap.Models = append([]string(nil), a.models...)
+ 	snap.Notice = a.notice
+ 	snap.QuotaBusy = a.quotaBusy
+diff --git a/internal/compass/compass.go b/internal/compass/compass.go
+index fb5806f32f56da57f839400005e96192c5089191..23e140bad1bc15773f5ee71849d16b7821506aa8 100644
+--- a/internal/compass/compass.go
++++ b/internal/compass/compass.go
+@@ -14,6 +14,7 @@ import (
+ 	"io"
+ 	"net/http"
+ 	"net/url"
++	"strings"
+ 	"time"
+ )
+
+@@ -58,6 +59,16 @@ func ValidGuid(s string) bool {
+ 	return true
+ }
+
++// A live profile must have a random id. Legacy fingerprint-derived ids can
++// coincide across machines booting the same image.
++func ValidSessionGuid(s string) bool {
++	return ValidGuid(s) && s[14] == '4' && strings.ContainsRune("89abAB", rune(s[19]))
++}
++
++func PortalURL(guid string) string {
++	return "https://api.webbrain.one/portal?client_reference_id=" + url.QueryEscape(guid)
++}
++
+ // State is one reading of the account's weekly usage.
+ type State struct {
+ 	Status                string     `json:"status"` // loading | ok | error
+@@ -76,6 +87,10 @@ type State struct {
+ 	FetchedAt             time.Time  `json:"fetched_at"`
+ }
+
++func (s State) Paid() bool {
++	return s.Status == "ok" && (s.Tier == "paid" || s.Tier == "plus")
++}
++
+ // RemainingPct is the percent of the weekly allowance still spendable. The
+ // base allowance is spent first and the service's weekly use already includes
+ // what came out of promotional credit, so the base is what was spent beyond
+diff --git a/internal/i18n/i18n.go b/internal/i18n/i18n.go
+index ac82b7ae2ee825fbbf48b9056464bd3520ea8cd3..ecc2dfb5377a46f3ba23e2b8465d3074006bb2d6 100644
+--- a/internal/i18n/i18n.go
++++ b/internal/i18n/i18n.go
+@@ -55,6 +55,9 @@ var catalog = map[string]map[string]string{
+ 		"quota_error":        "usage unavailable",
+ 		"quota_none":         "usage not reported",
+ 		"compass":            "WebBrain Compass",
++		"compass_free":       "Free",
++		"compass_paid":       "Paid",
++		"compass_plus":       "Plus",
+ 		"voice_fallback":     "Unmatched command text → %s",
+ 		"open_panel":         "Open panel…",
+ 		"ide_installing":     "Developer IDE · Installing…",
+@@ -131,6 +134,9 @@ var catalog = map[string]map[string]string{
+ 		"quota_error":        "kullanım okunamadı",
+ 		"quota_none":         "kullanım bildirilmiyor",
+ 		"compass":            "WebBrain Compass",
++		"compass_free":       "Ücretsiz",
++		"compass_paid":       "Ücretli",
++		"compass_plus":       "Plus",
+ 		"voice_fallback":     "Eşleşmeyen komutların metni → %s",
+ 		"open_panel":         "Paneli aç…",
+ 		"ide_installing":     "Developer IDE · Kuruluyor…",
+diff --git a/internal/panel/assets/app.css b/internal/panel/assets/app.css
+index 63d2450774c3680012ad120dd3373230a4935571..4bd19b03735f13dfa60298e07f0914a6710884fa 100644
+--- a/internal/panel/assets/app.css
++++ b/internal/panel/assets/app.css
+@@ -318,6 +318,20 @@ li.model .bar { grid-column: 1 / -1; margin: -2px 6px 9px 47px; }
+ .advanced .opts { margin-top: 6px; }
+ .sheet-note { margin: 0; font-size: 12.5px; color: var(--muted); }
+ .sheet-note.warn { color: var(--low); margin-bottom: 12px; }
++.compass-link {
++  display: grid;
++  gap: 9px;
++  margin: 16px 0;
++  padding-bottom: 16px;
++  border-bottom: 1px solid var(--line);
++  font-size: 13px;
++  line-height: 1.5;
++}
++.compass-link strong { font: 630 15px/1.25 var(--display); }
++.compass-link p { margin: 0; }
++.compass-link .connected-plan { color: var(--ok); }
++.compass-link .status-text { flex-basis: 190px; }
++.compass-shortcut { margin-top: 10px; color: var(--focus); }
+ .sheet-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+ .updated { flex: 1; font-size: 12px; color: var(--muted); }
+ .confirm {
+diff --git a/internal/panel/assets/app.js b/internal/panel/assets/app.js
+index 1b1a48fdd217eb1921e6fa9a72e9e5370b1f496a..ebb75afeecf83f2f55a76f94d341ed95c0602889 100644
+--- a/internal/panel/assets/app.js
++++ b/internal/panel/assets/app.js
+@@ -33,7 +33,7 @@
+       addFirst: "Add a subscription",
+       emptySubs: "Sign in with Claude, ChatGPT, Google, Grok or Kimi. Each one shows up here with how much of it is left.",
+       compass: "WebBrain Compass",
+-      compassLede: "WebBrain's own cloud model, tracked for this computer.",
++      compassLede: "Plan and weekly usage for this Murshid session.",
+       compassLoading: "Reading usage…",
+       compassErrorShort: "Usage unavailable",
+       compassPlan: "Plan",
+@@ -46,6 +46,19 @@
+       compassTokens: "Tokens",
+       compassSubscribe: "Sign up",
+       compassAccount: "Account & billing",
++      linkCompass: "Connect an existing Compass plan",
++      linkStart: "Sign in with email",
++      linkInstructions: "Enter your billing email in the Compass portal. Open the email link and choose Attach here for this browser.",
++      linkTransfer: "Attach here moves your plan and ends profile sync in the previous browser. After shutdown, sign in and attach again on the browser you want to use.",
++      linkWaiting: "Checking for your plan for up to 5 minutes…",
++      linkCancel: "Stop checking",
++      linkMissing: "Waiting for the WebBrain extension. If this continues, reopen Murshid.",
++      linkError: "Couldn’t open the Compass portal. Check that Murshid is running and try again.",
++      linkActive: "Plan connected",
++      linkShare: "Allow Pi Web and other local apps to use Compass",
++      linkPending: "Waiting for the local models. If they don’t appear within a minute, refresh usage to retry.",
++      linkShared: "The local model list includes compass and compass-max. Pi Web checks this list automatically.",
++      linkSession: "To move your plan back, open the Compass portal in the other browser and choose Attach here.",
+       resetsIn: "Resets in {d}",
+       emptyUntil: "Empty until {when}",
+       paused: "Paused",
+@@ -219,7 +232,7 @@
+       ideError: "Pi Web is unavailable.",
+       compassServeTitle: "WebBrain Compass",
+       compassServe: "Serve WebBrain Compass to apps on this computer",
+-      compassServeHelp: "Adds compass and compass-max to the local endpoint, so a coding agent can use your weekly allowance. This computer only.",
++      compassServeHelp: "Local apps can use compass and compass-max against your weekly allowance.",
+       compassServePaid: "Serving Compass to other apps requires a paid plan. Free plans include the WebBrain extension and voice commands.",
+       compassServeNetwork: "Turn network access off first: Compass is served to this computer only.",
+       networkToggle: "Allow other devices on this network",
+@@ -300,7 +313,7 @@
+       addFirst: "Abonelik ekle",
+       emptySubs: "Claude, ChatGPT, Google, Grok ya da Kimi ile giriş yap. Her biri burada ne kadarının kaldığıyla görünür.",
+       compass: "WebBrain Compass",
+-      compassLede: "WebBrain'ın kendi bulut modeli, bu bilgisayar için izleniyor.",
++      compassLede: "Bu Murshid oturumundaki planın ve haftalık kullanımın.",
+       compassLoading: "Kullanım okunuyor…",
+       compassErrorShort: "Kullanım okunamadı",
+       compassPlan: "Plan",
+@@ -313,6 +326,19 @@
+       compassTokens: "Token",
+       compassSubscribe: "Kaydol",
+       compassAccount: "Hesap ve ödeme",
++      linkCompass: "Mevcut Compass planını bağla",
++      linkStart: "E-postayla giriş yap",
++      linkInstructions: "Compass portalında faturanın gönderildiği e-posta adresini gir. Gelen bağlantıyı açıp Attach here düğmesine bas.",
++      linkTransfer: "Bu işlem planını buraya taşır ve önceki tarayıcıda profil eşitlemeyi sonlandırır. Sistem kapanınca plan geri taşınmaz. Kullanacağın tarayıcıda tekrar giriş yapıp planı bağlaman gerekir.",
++      linkWaiting: "Planın en fazla 5 dakika boyunca otomatik kontrol edilecek.",
++      linkCancel: "Kontrolü durdur",
++      linkMissing: "WebBrain uzantısı bekleniyor. Bekleme sürerse Murshid’i yeniden aç.",
++      linkError: "Compass portalı açılamadı. Murshid’in çalıştığını kontrol edip tekrar dene.",
++      linkActive: "Plan bağlandı",
++      linkShare: "Pi Web ve diğer yerel uygulamalar Compass’ı kullanabilsin",
++      linkPending: "Yerel modeller bekleniyor. Bir dakika içinde görünmezlerse kullanımı yenileyip tekrar dene.",
++      linkShared: "Yerel listede compass ve compass-max hazır. Pi Web bu listeyi otomatik kontrol eder.",
++      linkSession: "Planı geri taşımak için diğer tarayıcıda Compass portalını açıp Attach here düğmesine bas.",
+       resetsIn: "{d} sonra sıfırlanır",
+       emptyUntil: "{when} tarihine kadar boş",
+       paused: "Duraklatıldı",
+@@ -486,7 +512,7 @@
+       ideError: "Pi Web kullanılamıyor.",
+       compassServeTitle: "WebBrain Compass",
+       compassServe: "WebBrain Compass'ı bu bilgisayardaki uygulamalara sun",
+-      compassServeHelp: "Yerel uç noktaya compass ve compass-max ekler; bir kodlama ajanı haftalık kotanı kullanabilir. Yalnızca bu bilgisayar.",
++      compassServeHelp: "Bu bilgisayardaki uygulamalar haftalık kotanla compass ve compass-max modellerini kullanabilir.",
+       compassServePaid: "Compass’ı diğer uygulamalara sunmak için ücretli plan gerekir. WebBrain uzantısı ve sesli komutlar ücretsiz plana dahildir.",
+       compassServeNetwork: "Önce ağ erişimini kapat: Compass yalnızca bu bilgisayara sunulur.",
+       networkToggle: "Bu ağdaki diğer cihazlara izin ver",
+@@ -699,6 +725,7 @@
+     portDraft: null,   // a port typed in Settings but not applied yet
+     welcomedLocal: false,
+     compassBusy: false,
++    linkBusy: false,
+     ideBusy: false,
+   };
+
+@@ -923,16 +950,22 @@
+     return { text: ms > 0 ? t("resetsIn", { d: dur(ms) }) : t("compassWeekly"), pct: p };
+   }
+
++  function hasCompassPlan() {
++    const c = state.compass;
++    return c?.status === "ok" && ["paid", "plus"].includes(c.tier);
++  }
++
+   function compassRow() {
+     const c = state.compass || {};
+     const info = compassInfo();
+     const tier = c.status === "ok" && c.tier ? c.tier : "";
+-    const label = [t("compass"), tier, info.text].filter(Boolean).join(", ");
++    const action = state.compass_connecting ? t("linkWaiting") : tier === "free" ? t("linkCompass") : info.text;
++    const label = [t("compass"), tier, action].filter(Boolean).join(", ");
+     return `<li>
+       <button class="item sub-item" id="row-compass" data-act="compass-open" aria-label="${esc(label)}">
+         <span class="badge" style="--h:212;--s:58%;--l:46%" aria-hidden="true">C</span>
+         <span class="txt"><span class="name">${t("compass")}${tier ? ` <span class="plan">${esc(tier)}</span>` : ""}</span>
+-          <span class="sub ${info.tone || ""}">${esc(info.text)}</span></span>
++          <span class="sub ${info.tone || ""}">${esc(action)}</span></span>
+         ${info.pct != null ? cells(info.pct, firstPaint) + `<span class="pct">${pctText(info.pct)}</span>` : ""}
+       </button>
+     </li>`;
+@@ -1295,6 +1328,41 @@
+     return `<span class="${v === "off" ? "vision-off" : "vision-on"}">${esc(label)}</span><span class="why">${esc(why)}</span>`;
+   }
+
++  function compassSharing() {
++    const s = state;
++    const canShare = hasCompassPlan() && s.compass_can_connect && !s.network;
++    const published = ["compass", "compass-max"].every(id => s.models?.includes(id));
++    const help = s.network ? "compassServeNetwork" : !canShare ? "compassServePaid"
++      : !s.serve_compass ? "compassServeHelp" : published ? "linkShared" : "linkPending";
++    return `<div class="opts">
++      <label class="toggle"><input type="checkbox" data-change="serve-compass" ${s.serve_compass ? "checked" : ""}
++        ${canShare || s.serve_compass ? "" : "disabled"}>${t("linkShare")}</label>
++      <p class="sheet-note">${t(help)}</p>
++    </div>`;
++  }
++
++  function compassConnection() {
++    if (!state.compass_can_connect) return `<p class="sheet-note" role="status">${t("linkMissing")}</p>`;
++    if (hasCompassPlan()) {
++      return `<div class="compass-link">
++        <strong class="connected-plan" role="status">${t("linkActive")}</strong>
++        ${compassSharing()}
++        <p class="sheet-note">${t("linkSession")}</p>
++      </div>`;
++    }
++    const waiting = state.compass_connecting;
++    return `<div class="compass-link">
++      <strong>${t("linkCompass")}</strong>
++      <p>${t("linkInstructions")}</p>
++      <p class="sheet-note">${t("linkTransfer")}</p>
++      <div class="row">
++        ${waiting ? `<span class="status-text" role="status"><span class="dot busy"></span>${t("linkWaiting")}</span>` : ""}
++        <button class="btn ${waiting ? "small" : "primary"}" data-act="${waiting ? "compass-cancel" : "compass-connect"}"
++          ${ui.linkBusy ? "disabled" : ""}>${t(waiting ? "linkCancel" : "linkStart")}</button>
++      </div>
++    </div>`;
++  }
++
+   function compassSheet() {
+     const c = state.compass || {};
+     const usd = (v) => "$" + (Math.round((v || 0) * 1e4) / 1e4).toFixed(2);
+@@ -1318,11 +1386,13 @@
+     const busy = ui.compassBusy;
+     // Sign-up and billing appear only when Murshid shared the extension's
+     // device id; otherwise the panel tracks usage without selling anything.
+-    const subscribe = state.compass_subscribe_url
+-      ? `<button class="btn primary" data-act="open-url" data-url="${esc(state.compass_subscribe_url)}">${t("compassSubscribe")}</button>` : "";
+-    const account = state.compass_account_url
++    const subscribe = state.compass_can_connect && !state.compass_connecting && c.status === "ok"
++      && !c.error && c.tier === "free" && state.compass_subscribe_url
++      ? `<button class="btn small" data-act="open-url" data-url="${esc(state.compass_subscribe_url)}">${t("compassSubscribe")}</button>` : "";
++    const account = state.compass_can_connect && state.compass_account_url
+       ? `<button class="btn" data-act="open-url" data-url="${esc(state.compass_account_url)}">${t("compassAccount")}</button>` : "";
+     return sheetHead(t("compass"), t("compassLede"))
++      + compassConnection()
+       + body
+       + `<div class="sheet-actions">
+           ${subscribe}${account}
+@@ -1483,8 +1553,6 @@
+
+   function settingsSheet() {
+     const s = state;
+-    const compassTier = s.compass && s.compass.tier ? s.compass.tier : "";
+-    const compassServable = compassTier !== "" && compassTier !== "free" && !s.network;
+     const models = s.models || [];
+     const copyRow = (label, value) => `<div class="kv"><span class="k">${label}</span><span class="v mono" title="${esc(value)}">${esc(value)}</span>
+       <button class="btn small" data-act="copy" data-text="${esc(value)}">${t("copy")}</button></div>`;
+@@ -1505,17 +1573,15 @@
+         <label class="setting"><span>${t("language")}</span><select data-change="language"><option value="en" ${lang === "en" ? "selected" : ""}>English</option><option value="tr" ${lang === "tr" ? "selected" : ""}>Türkçe</option></select></label>
+       </div>
+       ${developerIDE(s.developer_ide)}
++      <h4>${t("compassServeTitle")}</h4>
++      ${compassSharing()}
++      ${hasCompassPlan() ? "" : `<button class="link compass-shortcut" data-act="compass-open">${t("linkCompass")}</button>`}
+       <h4>${t("otherDevices")}</h4>
+       <div class="opts">
+         <label class="toggle"><input type="checkbox" data-change="network" ${s.network ? "checked" : ""}>${t("networkToggle")}</label>
+         <p class="sheet-note">${t("networkHelp")}</p>
+         ${network}
+       </div>
+-      <h4>${t("compassServeTitle")}</h4>
+-      <div class="opts">
+-        <label class="toggle"><input type="checkbox" data-change="serve-compass" ${s.serve_compass ? "checked" : ""} ${compassServable ? "" : "disabled"}>${t("compassServe")}</label>
+-        <p class="sheet-note">${compassServable || s.serve_compass ? t("compassServeHelp") : (s.network ? t("compassServeNetwork") : t("compassServePaid"))}</p>
+-      </div>
+       <h4>${t("connection")}</h4>
+       <div class="opts">
+         <div class="kv"><label class="k" for="port-input">${t("port")}</label><span class="v"><input type="number" min="1024" max="65535" id="port-input" value="${esc(ui.portDraft ?? s.preferred_port)}"></span>
+@@ -1554,7 +1620,12 @@
+     if (s.view === "pick") {
+       const primary = state.providers.filter((p) => p.primary), rest = state.providers.filter((p) => !p.primary);
+       return sheetHead(t("pickTitle"), t("pickSub"))
+-        + `<ul class="providers">${primary.map(providerRow).join("")}</ul>
++        + `<ul class="providers">
++          ${hasCompassPlan() ? "" : `<li><button data-act="compass-open">
++            <span class="badge" style="--h:212;--s:58%;--l:46%" aria-hidden="true">C</span>
++            <span class="ptxt"><span class="pname">${t("compass")}</span><span class="pprod">${t("linkCompass")}</span></span>
++            <span class="ptag">${t("browserFlow")}</span></button></li>`}
++          ${primary.map(providerRow).join("")}</ul>
+         ${rest.length ? `<details class="more" ${s.more ? "open" : ""} data-key="sheet-more"><summary>${t("more")}</summary><ul class="providers">${rest.map(providerRow).join("")}</ul></details>` : ""}`;
+     }
+     if (s.view === "wait") {
+@@ -1686,6 +1757,13 @@
+       case "local-open": openSheet({ view: "local" }, "row-local"); break;
+       case "d1-open": openSheet({ view: "decision" }, "row-d1"); break;
+       case "compass-open": openSheet({ view: "compass" }, "row-compass"); break;
++      case "compass-connect": case "compass-cancel":
++        if (ui.linkBusy) break;
++        ui.linkBusy = true; renderSheet();
++        try { await api("POST", act === "compass-connect" ? "/compass/connect" : "/compass/cancel"); }
++        catch (e) { toast(act === "compass-connect" ? t("linkError") : goText(e.message)); }
++        finally { ui.linkBusy = false; renderSheet(); }
++        break;
+       case "compass-refresh":
+         ui.compassBusy = true; reRender();
+         run(api("POST", "/compass/refresh"));

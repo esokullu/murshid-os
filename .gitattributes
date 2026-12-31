@@ -1,0 +1,2 @@
+# Unified diff context prefixes Go's tab indentation with one space.
+companion/*.patch whitespace=-space-before-tab

@@ -1,0 +1,7 @@
+#!/bin/sh
+# pi and pi-web share the OS runtime. Only their children see this Node on PATH.
+set -eu
+runtime=/opt/murshid-os/developer-ide
+export PATH="$runtime/node/bin:$PATH"
+export PI_SKIP_VERSION_CHECK=1 PI_WEB_SKIP_VERSION_CHECK=1 NEXT_TELEMETRY_DISABLED=1
+exec "$runtime/node/bin/node" "$runtime/app/node_modules/.bin/${0##*/}" "$@"

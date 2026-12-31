@@ -40,6 +40,8 @@ labwc önce normal çalışma alanında odak alabilen üst pencereyi arar. Bu ar
 
 WebBrain 58.1.0 uzantısı `app.asar` dışında yer alır. Paketleyici her iki mimaride de [WebBrain #921](https://github.com/esokullu/webbrain/pull/921) içindeki [kurulum paneli değişikliklerini](browser/webbrain-onboarding.patch) uzantının HTML, JavaScript ve CSS dosyalarına uygular. Bu üç dosyanın özgün kopyasını kalıbın dışında saklar. Düzeltmeyi içeren bir Murshid sürümüne geçerken bu adımı ve yamayı kaldır.
 
+[Cihaz kimliği yaması](browser/webbrain-device.patch) canlı profilde rastgele bir UUID v4 üretir. Aynı donanım ayarlarıyla açılan sanal makinelerin abonelik paylaşmasını önler. Paketleyici `src/providers/manager.js` dosyasının özgün kopyasını ayrıca saklar. [Profil testi](scripts/test-device.cjs) eşzamanlı ilk açılışı, uzantının yeniden yüklenmesini, eski kimliğin değişmesini ve profillerin ayrılığını denetler. Murshid yalnızca varsayılan profilden Companion’a kimlik iletir.
+
 Kısa ekranlarda denemek için WebBrain panelini açıp **Choose a model** adımına ilerle. Tercihleri iki parmakla veya Page Down ile kaydırırken **Back** ve **Start** görünür kalmalı. Tüm tercihler zaten görünüyorsa paneli daraltarak tekrar dene. Kaydırma yönünü işletim sistemi belirler.
 
 Bir kalıp hazırladıktan sonra `node scripts/test-windows.cjs arm64` veya `node scripts/test-windows.cjs amd64` ile pencereleri özgün sürümle karşılaştırabilirsin. İki kalıp da varsa mimari belirtmeden çalıştırabilirsin.
@@ -50,14 +52,26 @@ Linux’ta `--murshid-os` ile açılan varsayılan profilin ilk normal penceresi
 
 Mac üzerinde Docker Desktop, git, curl, shasum, Go 1.26 araç zinciri, Node.js, Python 3 ve uv kullanılır. Docker hedef mimaride Linux konteyneri çalıştırabilmeli. Debian paketleri ve sabitlenmiş araçlar ilk derlemede indirilir.
 
-WebBrain deposu varsayılan olarak kardeş `../webbrain2` dizininde aranır. Başka bir kopya için `WEBBRAIN_DIR` verilebilir. Derleme betiği [WebBrain kaynaklarından](https://github.com/webbrain-one/webbrain/commit/7fedf14ba72365622a21691364215ab031c5eac1) Companion’ı geçici dizine çıkarır ve [Hermes tray yamasını](companion/hermes-tray.patch) orada uygular. Böylece deneme kalıbında kullanılan `a76dc76940` kaynakları elde edilir. Node.js, `@electron/asar` modülünü `apps/murshid` dizininden veya bu projenin bağımlılıklarından çözebilmeli.
+WebBrain deposu varsayılan olarak kardeş `../webbrain2` dizininde aranır. Başka bir kopya için `WEBBRAIN_DIR` verilebilir. [build-companion](scripts/build-companion) betiği [Companion 0.8.0 kaynaklarını](https://github.com/webbrain-one/webbrain/commit/470b72274e1bf7d768c97047ddb821589a97a8a3) geçici dizine çıkarır. Sırayla [Hermes menüsü](companion/hermes-tray.patch) ve [Compass planı bağlama](companion/compass-connect.patch) yamalarını uygular. `0.8.0-murshid-os` sürüm eki bağımsız uygulamanın otomatik güncelleyicisini devre dışı tutar. Node.js, `@electron/asar` modülünü `apps/murshid` dizininden veya bu projenin bağımlılıklarından çözebilmeli.
+
+`TEST_COMPANION=1 ARCH=arm64 scripts/build-companion` komutu Go testlerini ve [çevrimdışı panel testini](scripts/test-compass.cjs) çalıştırır. Panel testi için bu projede veya `WEBBRAIN_DIR` altında Playwright ve onun Chromium tarayıcısı kurulu olmalı. Türkçe ve İngilizce panellerde hesap bağlantısı, iptal, plan değişimi ve Pi Web paylaşım izni örnek verilerle sınanır.
+
+### Murshid OS ile bağımsız Companion arasındaki ayrım
+
+`--murshid-os` Murshid tarayıcısının masaüstü davranışını seçer. Companion tarafında ayrım derleme sırasında yapılır. OS betiği yukarıdaki iki yamayı geçici kaynak kopyasına uygular. Bağımsız Companion bu yamaları içermez.
+
+Pi kurulumu [imaj hazırlanırken](scripts/install-pi) yapılır. [Sabitlenmiş npm bağımlılıkları](pi/package-lock.json) ile Pi 1.12.0 ve Pi Web 0.26.1 aynı `node_modules` dizinini kullanır. Paketleyici kendi işlemcisinde `npm ci --ignore-scripts` çalıştırır ve hedef Linux mimarisine uygun modülleri seçer. Node.js 24.24.0 arşivinin SHA-256 özeti ve Pi Web başlatıcısı Companion’ın beklediği değerlerle karşılaştırılır. Özel Node.js yalnızca Pi komutlarının ve onların başlattığı süreçlerin arama yoluna eklenir. Debian paketleri `ripgrep` ve `fd-find` dosya aramaları için kurulur.
+
+[Oturum başlangıcında](overlay/etc/xdg/labwc/autostart) Companion’ın `runtimes/developer-ide` dizini `/opt/murshid-os/developer-ide` dizinine bağlanır. Ayar dosyası yoksa yalnızca `developer_ide` etkinleştirilir. Companion her açılışta kendi anahtarlarını üretir. Pi Web hazır bekler ve kullanıcı **Developer IDE** seçtiğinde çalışır. Bu yöntem bağımsız Companion’ın ilk kurulum davranışını korur. Terminalden başlatılan `pi` ve `pi-web` varsayılan Pi profilini kullanır. Companion ile başlatılan Pi Web’in ayrı profili `~/.local/share/webbrain-companion/developer-ide/agent` altındadır.
+
+### Derleme komutları
 
 WebBrain kopyası olmayan bir makinede proje dizininde şu hazırlığı yapabilirsin. Derlemeye aynı kabukta devam et.
 
 ```sh
 export WEBBRAIN_DIR="$PWD/.work/webbrain"
 git init -q "$WEBBRAIN_DIR"
-git -C "$WEBBRAIN_DIR" fetch --depth=1 https://github.com/webbrain-one/webbrain.git 7fedf14ba72365622a21691364215ab031c5eac1
+git -C "$WEBBRAIN_DIR" fetch --depth=1 https://github.com/webbrain-one/webbrain.git 470b72274e1bf7d768c97047ddb821589a97a8a3
 npm install --prefix . --no-save --package-lock=false --ignore-scripts @electron/asar@3.4.1
 ```
 
@@ -84,7 +98,7 @@ python3.11 scripts/make-utm.py
 
 `TEST_LIVE=1` isteğe bağlıdır. [test-live.py](scripts/test-live.py) aynı ISO’yu iki kez, ağ kartı ve yazılabilir disk olmadan geçici QEMU makinelerinde açar. Webapp’in tek sekmede yerel adrese ulaşmasını, servisleri ve RAM katmanını kontrol eder. İlk oturumda kullanıcı, Murshid, Companion ve Hermes dizinlerine dört küçük işaret yazar. Gücü kapatıp tekrar açınca bu dosyaların bulunmadığını sınar. Bu sınama kullanıcının UTM makinesine erişmez. Ayrıca Terminal’i açar, logo komutunu çalıştırır ve masaüstünün küçültme sonrasında geri geldiğini doğrular.
 
-Aynı ISO’yu sanal USB olarak iki firmware ile test etmek için QEMU, SeaBIOS ve OVMF bulunan Linux paketleyicisinde şu komutu çalıştırabilirsin.
+Aynı ISO’yu sanal USB olarak iki firmware ile test etmek için QEMU, SeaBIOS ve OVMF bulunan Linux paketleyicisinde şu komutu çalıştırabilirsin. [test-live.py](scripts/test-live.py) ve [test-pi.py](scripts/test-pi.py) dosyaları birlikte `/tmp` altında olmalı.
 
 ```sh
 python3 /tmp/test-live.py /murshid-os.iso --usb both
@@ -92,7 +106,7 @@ python3 /tmp/test-live.py /murshid-os.iso --usb both
 
 `--usb bios` ve `--usb uefi` seçenekleri her yolu ayrı test eder. `--optical-once` uyumluluk yolunu bir kez çalıştırır. `--debug-dir` yalnızca geçici ve çevrimdışı test makinesinde seri günlük ve ekran görüntüsü kaydeder.
 
-`KEEP_BUILD=1` ile konteynerleri koruyup bildirilen ARCH ve PACKER değerleriyle `scripts/refresh-image` çalıştırabilirsin. Bu kısa yol dosya ekleme ve güncellemeye uygundur. Silinen dosyalar, Linux paketleri veya ajan sürümleri değişince tam derleme gerekir. Normal derleme kendi konteynerlerini durdurup kaldırır.
+`KEEP_BUILD=1` ile konteynerleri koruyup bildirilen ARCH ve PACKER değerleriyle `scripts/refresh-image` çalıştırabilirsin. Bu komut Companion’ı yeniden derler. Tam derlemede `build.sh`, aynı adımı daha önce tamamladığından `--from-guest` ile hazır dosyayı kullanır. İki yolda da Murshid’in yedek kopyası ve `/usr/local/bin/webbrain-companion` aynı dosyaya bağlıdır. Silinen dosyalar, Linux paketleri veya Hermes sürümü değişince tam derleme gerekir. Normal derleme kendi konteynerlerini durdurup kaldırır.
 
 [make-utm.py](scripts/make-utm.py) yeni bir paket oluşturur. Mevcut VM’nin üstüne yazmaz. ISO’yu güncellemek için önce VM’yi tamamen kapat. Paket içindeki `Data/murshid-os-0.1-amd64.iso` dosyasını yeni kalıpla değiştir. Kaydedilmiş oturumu geri yüklemek eski durumu korur.
 
@@ -107,6 +121,18 @@ ARCH=amd64 scripts/check-utm
 ```
 
 ## Yerel testler
+
+### Companion 0.8.0 ve Pi Web
+
+[Compass giriş ekranı](docs/tests/compass-arm64.png) Murshid OS’e özgüdür. [ARM64 Fast denemesinde](docs/tests/compass-arm64.txt) gerçek Compass portalının uzantıyla aynı kimlikte açıldığı, ücretsiz planın otomatik yenilendiği ve kontrolün durdurulabildiği doğrulandı. Aynı kalıpla tam kapatma sonrası yeni bir kimlik oluştu. Gerçek e-posta gönderilmedi, abonelik taşınmadı. Ücretli plana geçiş, kullanıcı izniyle yerel modellerin açılması ve plan kaybında kapanması test verisiyle sınandı.
+
+[x64 sanal USB sınamasında](docs/tests/compass-usb.txt) BIOS ve UEFI ile aynı kalıp çevrimdışı açıldı. Her iki açılışta da uzantının kimliği Companion’a ulaştı. Kullanıcı giriş yapmadan plan bağlama işlemi başlamadı ve Pi Web için paylaşım kapalı kaldı.
+
+[ARM64 Fast çevrimdışı denemesinde](docs/tests/pi-default-arm64.txt) ağ kartı olmadan `pi` ve `pi-web` sürümleri doğrulandı. Pi Web hem Companion menüsünün kullandığı panel API’si hem de terminal komutuyla açıldı. Companion üzerinden durdurma ve internet olmadan yeniden etkinleştirme başarılı oldu. Tam kapatma sonrasında geçici profil işareti silindi. Her iki araç kurulu kaldı ve sunucu başlatılmadan [Pi Web hazır duruma geldi](docs/tests/pi-default-arm64.png).
+
+[x64 sanal USB testinde](docs/tests/pi-default-usb.txt) aynı ISO, BIOS ve UEFI ile ağ kartı olmadan açıldı. Her iki oturumda `pi --version` ve `pi-web --version` çalıştı. Companion kurulum adımı olmadan Pi Web’i Murshid’de açtı. Test yerel sunucunun yanıt verdiğini, durdurulduktan sonra bağlantı noktasının kapandığını ve Companion’ın hazır duruma döndüğünü doğruladı.
+
+Önceki [ARM64](docs/tests/companion-080-arm64.txt) ve [x64](docs/tests/companion-080-usb.txt) denemeleri, Pi kalıba eklenmeden önce Companion 0.8.0 ile yapıldı. [Pi Web’in Murshid’deki görünümü](docs/tests/pi-web-arm64.png) ilk ARM64 denemesinden alınmıştır.
 
 ### Odak düzeltmesi
 

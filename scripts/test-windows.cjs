@@ -82,10 +82,29 @@ function run(archive,platform,argv,profile="default") {
   }
   return [create(),create(),create({appMode:true}),create({incognito:true})]
 }
+function checkDeviceRetry(archive) {
+  const source=asar.extractFile(p.join(root,'.work',archive+'.asar'), 'app/companion.js').toString()
+  const mod={exports:{}}
+  vm.runInNewContext(source, {module:mod,require:()=>({})})
+  for (const osMode of [false,true]) {
+    const companion=new mod.exports.Companion({osMode,refreshAllWindows(){}})
+    let attempts=0
+    companion.pushCompassGuid=async()=>{attempts++}
+    companion.fetchCompass=async()=>{}
+    companion.setDeviceGuid('device')
+    // An early report can arrive before Companion's port opens.
+    companion.setDeviceGuid('device')
+    assert.equal(attempts,osMode?2:1)
+    companion.guidReported='device'
+    companion.setDeviceGuid('device')
+    assert.equal(attempts,osMode?2:1)
+  }
+}
 const args = process.argv.slice(2)
 for(const arch of args.length ? args : ['arm64','amd64']){
   assert(['arm64','amd64'].includes(arch))
   const patched="desktop-"+arch
+  checkDeviceRetry(patched)
   for(const os of ['linux','darwin','win32']){
     const baseline=run('stock-'+arch,os,[])
     assert.deepEqual(run(patched,os,[]),baseline)

@@ -9,6 +9,17 @@ mkdir -p "$HOME/.config/Murshid"
 if [ ! -e "$settings" ]; then
     printf '%s\n' '{"layoutMode":"chrome","layoutChosen":true,"restoreLastSession":true}' >"$settings"
 fi
+# Seed only the preference. Companion generates fresh credentials and keeps
+# its writable agent profile outside the read-only runtime on every boot.
+config="${XDG_CONFIG_HOME:-$HOME/.config}/webbrain-companion"
+runtimes="${XDG_DATA_HOME:-$HOME/.local/share}/webbrain-companion/runtimes"
+mkdir -p -m 700 "$config" "$runtimes"
+if [ ! -e "$runtimes/developer-ide" ]; then
+    ln -s /opt/murshid-os/developer-ide "$runtimes/developer-ide"
+fi
+if [ ! -e "$config/companion.json" ]; then
+    (umask 077; printf '%s\n' '{"developer_ide":true}' >"$config/companion.json")
+fi
 waybar >"$XDG_RUNTIME_DIR/waybar.log" 2>&1 &
 # Start profile discovery while Electron loads. Murshid reuses an existing service.
 if ! pgrep -u "$(id -u)" -x webbrain-compan >/dev/null; then

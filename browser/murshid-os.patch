@@ -9,6 +9,23 @@
      webBrain: (w) => w && !w.incognito && ctx.crx.togglePanelForActiveTab(w),
      webBrainCommand: (w, name) => !w?.incognito && ctx.sendExtensionCommand(w, name),
      toggleSidebar: (w) => {
+--- a/app/companion.js
++++ b/app/companion.js
+@@ -283,7 +283,13 @@
+
+   /** The extension hands over its Compass device id; the cloud account follows it. */
+   setDeviceGuid(guid) {
+-    if (!guid || guid === this.deviceGuid) return;
++    if (!guid) return;
++    if (guid === this.deviceGuid) {
++      // The OS has no browser quota timer. Use the worker's bounded startup
++      // retries if the first report arrived before Companion was ready.
++      if (this.ctx.osMode && this.guidReported !== guid) this.pushCompassGuid().catch(() => {});
++      return;
++    }
+     this.deviceGuid = guid;
+     this.pushCompassGuid().catch(() => {});
+     this.fetchCompass().then(() => this.ctx.refreshAllWindows()).catch(() => {});
 --- a/app/main.js
 +++ b/app/main.js
 @@ -135,6 +135,7 @@

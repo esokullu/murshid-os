@@ -22,7 +22,7 @@ async function main() {
   try {
     asar.extractAll(source, temp);
     execFileSync('git', ['apply', path.join(root, 'browser/murshid-os.patch')], { cwd: temp });
-    for (const file of ['main', 'commands', 'window', 'menu', 'profile-controller', 'ui/ui']) {
+    for (const file of ['main', 'commands', 'companion', 'window', 'menu', 'profile-controller', 'ui/ui']) {
       execFileSync(process.execPath, ['--check', path.join(temp, 'app', file + '.js')]);
     }
     await asar.createPackage(temp, dest);

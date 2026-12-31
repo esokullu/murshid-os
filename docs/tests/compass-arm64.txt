@@ -1,0 +1,30 @@
+aarch64
+Vendor ID:                               Apple
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion running from the OS image
+OK     Matching Murshid fallback
+OK     Companion loopback service
+OK     WebBrain Companion 0.8.0-murshid-os with Pi Web settings
+OK     Installed Hermes renderer
+OK     Bubblewrap namespace
+OK     One local gateway
+OK     Hermes on loopback
+OK     Electron 45.2.3 arm64 and Blood 0.1.10 offline text + PNG
+PASS Cold boot used a different Compass identity
+PASS Another fresh identity on a second boot of the same image
+Companion 0.8.0-murshid-os Murshid session True usage ok free Pi sharing False network False
+PASS Murshid opened HTTPS Compass portal with the active extension identity, no email submitted
+PASS Refreshed /usage while watching for the plan
+PASS Stopped checking, model sharing remains off
+PASS Local Companion tab opened and panel key removed from address
+No email, paid attachment, model request or billing action.

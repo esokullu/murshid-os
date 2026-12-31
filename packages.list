@@ -59,6 +59,8 @@ bubblewrap
 python3
 python3-venv
 git
+fd-find
+ripgrep
 unzip
 xz-utils
 zstd

@@ -1,0 +1,76 @@
+diff --git a/src/providers/manager.js b/src/providers/manager.js
+--- a/src/providers/manager.js
++++ b/src/providers/manager.js
+@@ -3285,61 +3285,21 @@
+   }
+
+   async _getDeviceGuid(storedGuid) {
++    // Identical live images can share a browser fingerprint. Keep one random
++    // identity per RAM-backed extension profile, including worker restarts.
+     if (this._looksLikeGuid(storedGuid)) return storedGuid;
+-    const material = await this._deviceFingerprintMaterial();
+-    const guid = await this._guidFromMaterial(material);
+-    try {
++    return navigator.locks.request(WEBBRAIN_DEVICE_GUID_KEY, async () => {
++      const data = await chrome.storage.local.get(WEBBRAIN_DEVICE_GUID_KEY);
++      const current = data[WEBBRAIN_DEVICE_GUID_KEY];
++      if (this._looksLikeGuid(current)) return current;
++      const guid = crypto.randomUUID();
+       await chrome.storage.local.set({ [WEBBRAIN_DEVICE_GUID_KEY]: guid });
+-    } catch (e) {
+-      console.warn('[providers] failed to persist device guid:', e);
+-    }
+-    return guid;
++      return guid;
++    });
+   }
+
+   _looksLikeGuid(value) {
+-    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(value || ''));
+-  }
+-
+-  async _deviceFingerprintMaterial() {
+-    const platform = await this._getPlatformInfo();
+-    const nav = globalThis.navigator || {};
+-    return JSON.stringify({
+-      runtimeId: chrome.runtime?.id || '',
+-      os: platform?.os || '',
+-      arch: platform?.arch || '',
+-      naclArch: platform?.nacl_arch || '',
+-      userAgent: nav.userAgent || '',
+-      platform: nav.platform || '',
+-      language: nav.language || '',
+-      languages: Array.isArray(nav.languages) ? nav.languages.join(',') : '',
+-      hardwareConcurrency: nav.hardwareConcurrency || '',
+-      timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone || '',
+-    });
+-  }
+-
+-  _getPlatformInfo() {
+-    return new Promise((resolve) => {
+-      try {
+-        const maybePromise = chrome.runtime.getPlatformInfo((info) => resolve(info || null));
+-        if (maybePromise && typeof maybePromise.then === 'function') {
+-          maybePromise.then((info) => resolve(info || null), () => resolve(null));
+-        }
+-      } catch {
+-        resolve(null);
+-      }
+-    });
+-  }
+-
+-  async _guidFromMaterial(material) {
+-    const bytes = new TextEncoder().encode(`webbrain-device-v1:${material}`);
+-    const digest = await crypto.subtle.digest('SHA-256', bytes);
+-    const hex = Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, '0')).join('');
+-    return [
+-      hex.slice(0, 8),
+-      hex.slice(8, 12),
+-      `5${hex.slice(13, 16)}`,
+-      `${(parseInt(hex.slice(16, 18), 16) & 0x3f | 0x80).toString(16).padStart(2, '0')}${hex.slice(18, 20)}`,
+-      hex.slice(20, 32),
+-    ].join('-');
++    // Reject the old fingerprint-derived v5 identity.
++    return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+   }
+ }

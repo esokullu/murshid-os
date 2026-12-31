@@ -32,6 +32,9 @@ Fast paketinin tek blok aygıtı ISO’dan alınan salt okunur SquashFS dosyası
 | Masaüstünü göster | Sol üstteki **Murshid OS** logosu veya Ctrl+Alt+B |
 | Gizlediğin pencereye geri dön | Alt+Tab |
 | Abonelik kotalarını gör | Üst çubuktaki pembe **WebBrain Companion** simgesine sağ tıkla |
+| Compass planını bağla | Companion menüsünden **WebBrain Compass → E-postayla giriş yap** seç |
+| Pi’yi terminalde aç | Alt+T ile terminali açıp proje dizininde `pi` çalıştır |
+| Pi Web’i aç | Companion menüsünden **Developer IDE** seç |
 | Yeni tarayıcı penceresi aç | Ctrl+N |
 | Sekmeyi kapat | Ctrl+W. Ana pencerenin son sekmesi kapanırsa **New Tab** açılır. |
 | Terminal aç | **>_** veya Alt+T |
@@ -39,6 +42,31 @@ Fast paketinin tek blok aygıtı ISO’dan alınan salt okunur SquashFS dosyası
 | Sesi aç veya kapat | Hoparlöre tıkla. Ses seviyesini kaydırarak ayarla. |
 
 Mac’te Alt tuşu Option’dır. Ctrl+Alt+T ve Ctrl+Alt+H de tanımlı. UTM, Ctrl+Option birleşimini imleci yakalamak için kullanabilir.
+
+## Mevcut Compass planını bağlama
+
+Companion, Murshid’in varsayılan profilindeki WebBrain uzantısıyla aynı cihaz kimliğini kullanır. Menüde bu kimliğe bağlı plan ve kalan kota otomatik görünür. Yeni bir canlı oturum kendi kimliğini oluşturur. Başka bir tarayıcıdaki ücretli planın varsa burada önce **Free** görebilirsin.
+
+1. Pembe Companion simgesine sağ tıkla. **WebBrain Compass → Sign in with email** seç. Aynı ekrana panelde **Abonelik ekle → WebBrain Compass** yoluyla da ulaşabilirsin.
+2. Compass portalına faturanın geldiği e-posta adresini gir. **Send magic link** düğmesine bas ve e-postadaki bağlantıyı aç.
+3. **Attach here** planı bu oturuma taşır. **Önceki tarayıcı ücretli erişimini kaybeder ve profil eşitlemesi durur.** Taşımak istiyorsan portaldaki bu düğmeye bas. Companion beş dakika boyunca on saniyede bir kontrol eder. Süre dolarsa **Yenile** seçeneğini kullan.
+4. Pi Web’de kullanmak için **Plan bağlandı** yazısını gördüğünde **Pi Web ve diğer yerel uygulamalar Compass’ı kullanabilsin** seçeneğini aç. Bu izin başlangıçta kapalıdır. Ağ üzerinden paylaşım kapalı olmalıdır. Yerel uygulamalar `compass` ve `compass-max` ile haftalık kotanı kullanabilir.
+
+**Sistemi tamamen kapattığında** canlı profil ve yerel izinler silinir. Sunucudaki abonelik eski tarayıcıya kendiliğinden dönmez. Kullanacağın tarayıcıda Compass portalını açıp planı **Attach here** ile tekrar bağla. Profil eşitlemesi için yeniden giriş gerekebilir.
+
+## Pi ve Pi Web ile kod yazma
+
+**Pi 1.12.0 ve Pi Web 0.26.1 hazır gelir.** İnternet bağlantısı olmadan da açılırlar. Bulut modellerini kullanmak için bağlantı ve ilgili hesaba erişim gerekir.
+
+UTM’de birden fazla kalıp varsa **Murshid OS ARM64 Fast - Pi Ready** bu özelliği içeren test makinesidir. Yeni bir kalıp derlediysen [Companion ayarlarında](docs/tests/pi-default-arm64.png) **Developer IDE** altında **Ready · 0.26.1** yazısını kontrol et. Önceden oluşturulmuş UTM paketleri ISO yeniden derlendiğinde değişmez.
+
+- **Terminalde** proje dizinine geçip `pi` çalıştır. `pi-web` komutu da kullanılabilir. Bu iki komut Pi’nin normal kullanıcı profilini kullanır.
+- **Companion modelleriyle** çalışmak için pembe simgeye sağ tıkla ve **Developer IDE** seç. Pi Web, Murshid’de yeni sekmede açılır. Companion kendi Pi profilinde model listesini günceller. Compass paylaşımına izin verdiysen yeni sohbetlerde varsayılan model Compass olur.
+- **Durdurmak için** Companion menüsünden **Stop Developer IDE** seç. Terminalden başlattığın sunucuyu o terminalde Ctrl+C ile durdurabilirsin.
+
+Pi Web sunucusu sen açınca başlar. **Enable Pi Web** ayarını kapatırsan Companion menüsündeki kısayol gizlenir. Kapalıyken panel genel kurulum bilgisini gösterir. Murshid OS’te yeniden etkinleştirmek için indirme gerekmez.
+
+Pi Web’e varsayılan olarak yalnızca bu bilgisayardan erişilebilir. Pi, oturum kullanıcısının yetkileriyle dosya düzenleyip komut çalıştırabilir. Sistemi tamamen kapattığında sohbetler, ayarlar ve RAM’deki proje dosyaları silinir. Saklamak istediğin çalışmaları önceden dışarı aktar. Sonraki açılışta her iki araç yine kurulu gelir.
 
 ## Pencereler
 
@@ -53,7 +81,7 @@ Ana pencerede küçültme, büyütme veya kapatma düğmeleri yoktur. Alt+F4 ana
 - **Masaüstü** — labwc ve Wayland üzerinde serbest yerleşimli pencereler, Waybar, foot, NetworkManager ve PipeWire çalışır. Otomatik giriş yapılan `murshid-os` kullanıcısının yönetici yetkisi yoktur. [Oturum ayarları](overlay/etc/xdg/labwc/autostart) ilk açılışta klasik sekme düzenini seçer. Daha sonra bu düzeni Murshid ayarlarından değiştirebilirsin.
 - **Tarayıcı** — [Murshid 0.2.1](https://github.com/webbrain-one/webbrain/releases/tag/murshid-v0.2.1) iki mimaride de Blood ve WebBrain’i içerir. ARM64 için aynı uygulama kodu [yerelde paketlenir](scripts/murshid-arm64). Her iki makinede de çizim yazılımsaldır. Tarayıcı sandbox’ı ve Blood için Bubblewrap etkin kalır.
 - **Ajan** — [Hermes 1.1.2](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.2), Python ortamı ve önceden derlenmiş Webapp ISO’dadır. [Başlatıcı](overlay/usr/local/bin/murshid-os-start) varsayılan profili açar. Hermes’in oluşturduğu tek kullanımlık bağlantı, sadece oturum kullanıcısının okuyabildiği geçici dizinde aynı sekmeye iletilir. Gateway yalnızca sanal makine içindeki `127.0.0.1:9120` adresinde hizmet verir.
-- **Companion** — Hermes destekli `a76dc76940` derlemesi oturum başında başlar. Murshid de `MURSHID_COMPANION` ile aynı kopyaya yöneltilir. Companion profilleri Hermes CLI üzerinden alır. Profil seçimi Webapp’i açar. Murshid’in sekme okuma ve MCP eşleştirme izinleri ayrıca yönetilir.
+- **Companion** — [0.8.0](https://github.com/webbrain-one/webbrain/releases/tag/systray-v0.8.0) tabanlı `0.8.0-murshid-os` oturum başında başlar. Murshid de `MURSHID_COMPANION` ile aynı kopyaya yöneltilir. OS’e özgü Hermes menüsü profilleri Hermes CLI üzerinden alır. Profil seçimi Webapp’i açar. Murshid’in sekme okuma ve MCP eşleştirme izinleri ayrıca yönetilir.
 - **Canlı sistem** — Debian 13 tabanı salt okunur SquashFS kullanır. Yazılar RAM üzerinde OverlayFS katmanına gider. ISO’nun uyumluluk modu Debian live-boot kullanır. Kalıcı katman, takas ve hazırda bekletme hedeflenmez. [Derleme ve sınama](BUILD.md) adımları aynı dizindedir.
 
 ## Sınırlar

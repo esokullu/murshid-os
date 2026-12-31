@@ -21,8 +21,19 @@ pid=$(cat "$XDG_RUNTIME_DIR/murshid-os-desktop.pid")
 assert 'Supervised OS mode' grep -aFq -- '--murshid-os' "/proc/$pid/cmdline"
 assert 'Murshid OS desktop' wlrctl toplevel find app_id:murshid 'title:Murshid OS' state:unminimized state:unfullscreen
 assert 'One Companion process' test "$(pgrep -c -u "$(id -u)" -x webbrain-compan)" -eq 1
+companion=/usr/local/bin/webbrain-companion
+assert 'Companion running from the OS image' test "/proc/$(pgrep -u "$(id -u)" -x webbrain-compan)/exe" -ef "$companion"
+assert 'Matching Murshid fallback' test /opt/Murshid/resources/companion/webbrain-companion -ef "$companion"
 assert 'Companion loopback service' curl -fsS --max-time 5 http://127.0.0.1:8327/
+panel=$(curl -fsS --max-time 5 http://127.0.0.1:8327/companion/static/app.js) || fail 'Companion panel'
+case "$panel" in
+    *'data-change="developer-ide"'*) printf 'OK     %s with Pi Web settings\n' "$("$companion" --version)" ;;
+    *) fail 'Companion Pi Web settings' ;;
+esac
 assert 'Installed Hermes renderer' test -r /opt/hermes/apps/desktop/dist-webapp/index.html
+assert 'Pi CLI on PATH' command -v pi
+assert 'Pi Web on PATH' command -v pi-web
+assert 'Bundled Pi runtime' test "${XDG_DATA_HOME:-$HOME/.local/share}/webbrain-companion/runtimes/developer-ide" -ef /opt/murshid-os/developer-ide
 assert 'Bubblewrap namespace' bwrap --ro-bind / / --unshare-net --die-with-parent /usr/bin/true
 if [ "${1:-}" = --webapp ]; then
     assert 'One local gateway' test "$(ss -Hltn 'sport = :9120' | wc -l)" -eq 1

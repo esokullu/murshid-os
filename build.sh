@@ -9,15 +9,13 @@ case "$arch" in
     amd64) triple=x86_64-unknown-linux-gnu; qemu_packages="qemu-system-x86 seabios ovmf" ;;
     *) echo "ARCH must be amd64 or arm64" >&2; exit 2 ;;
 esac
-webbrain=${WEBBRAIN_DIR:-"$root/../webbrain2"}
-webbrain_rev=7fedf14ba72365622a21691364215ab031c5eac1
 hermes_rev=d8778557d325ba4ad5c7da02ec9717c7e7b72e66
 base=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 mkdir -p .work/cache output
 cache=$root/.work/cache
 for tool in git curl shasum docker go uv python3 node; do command -v "$tool" >/dev/null; done
 docker info >/dev/null
-git -C "$webbrain" cat-file -e "$webbrain_rev:apps/webbrain-systray/go.mod"
+ARCH="$arch" scripts/build-companion
 download() {
     local path=$cache/$1
     if [ ! -f "$path" ]; then
@@ -41,12 +39,6 @@ else
 fi
 download "$uv_archive" "$uv_digest" "https://github.com/astral-sh/uv/releases/download/0.13.5/uv-$triple.tar.gz"
 tar -xzf "$cache/$uv_archive" -C "$cache" "uv-$triple/uv"
-# Only committed files are used from WebBrain. No local settings or home directories.
-companion=$(mktemp -d "$root/.work/companion.XXXXXXXX")
-git -C "$webbrain" archive "$webbrain_rev:apps/webbrain-systray" | tar xf - -C "$companion"
-# Reproduce the Hermes tray on a fresh clone without editing the WebBrain checkout.
-git apply --directory="${companion#"$root"/}" companion/hermes-tray.patch
-(cd "$companion" && CGO_ENABLED=0 GOOS=linux GOARCH="$arch" go build -trimpath -ldflags='-s -w' -o "$cache/webbrain-companion-$arch" .)
 src=$cache/hermes-$hermes_rev
 if [ ! -d "$src/.git" ]; then
     git clone --depth 1 --branch v1.1.2 https://github.com/NousResearch/hermes-agent.git "$src"
@@ -56,10 +48,7 @@ git -C "$src" diff --quiet HEAD
 # Build the static Webapp with the release's own package manager in a separate home.
 renderer=$(mktemp -d "$root/.work/renderer.XXXXXXXX")
 cleanup_sources() {
-    # Only these two unique scratch directories were created by this process.
-    python3 -c 'import shutil, sys
-for folder in sys.argv[1:]:
-    shutil.rmtree(folder, ignore_errors=True)' "$companion" "$renderer"
+    rm -rf "$renderer"
 }
 trap cleanup_sources EXIT
 mkdir -p "$renderer/home" "$renderer/src"
@@ -132,9 +121,10 @@ docker exec -e DEBIAN_FRONTEND=noninteractive -e ARCH="$arch" "$packer" sh -ec '
     fi'
 docker cp scripts/export-root "$packer:/tmp/export-root"
 docker export "$guest" | docker exec -i "$packer" /tmp/export-root
-ARCH="$arch" PACKER="$packer" scripts/refresh-image
+ARCH="$arch" PACKER="$packer" scripts/refresh-image --from-guest
 if [ "${TEST_LIVE:-0}" = 1 ]; then
     docker exec -e DEBIAN_FRONTEND=noninteractive "$packer" apt-get install -y --no-install-recommends $qemu_packages python3
     docker cp scripts/test-live.py "$packer:/tmp/test-live.py"
+    docker cp scripts/test-pi.py "$packer:/tmp/test-pi.py"
     docker exec "$packer" python3 /tmp/test-live.py --arch "$arch" /murshid-os.iso
 fi

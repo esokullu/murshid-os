@@ -82,6 +82,25 @@ PYTHON
     echo 'OK     Murshid OS and early Hermes service'
     echo 'OK     Offline Murshid opens directly into Hermes'
     murshid-os-check --webapp
+    # This disposable VM has no NIC. Verify the real extension handoff even
+    # when Compass usage cannot be fetched. Never log account or device data.
+    python3 - <<'PYTHON'
+import json, time, urllib.request
+from pathlib import Path
+key = json.loads(Path(".config/webbrain-companion/companion.json").read_text())["panel_token"]
+request = urllib.request.Request("http://127.0.0.1:8327/companion/api/state",
+                                 headers={"X-Companion-Key": key})
+for _ in range(40):
+    with urllib.request.urlopen(request, timeout=10) as response:
+        state = json.load(response)
+    if state.get("compass_can_connect"):
+        assert not state["compass_connecting"] and not state.get("serve_compass")
+        print("OK     Fresh Compass session ready, sharing off")
+        break
+    time.sleep(1)
+else:
+    raise SystemExit("Compass session was not shared by Murshid")
+PYTHON
     export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
     if [ "$3" = capture ]; then
         # The test VM has no NIC, private account or personal data. Only sample
@@ -138,10 +157,13 @@ PYTHON
         fi
     done
     """
+    # Pi Web opens another tab. Run this last, after the Hermes focus tests.
+    pi_test = Path(__file__).with_name("test-pi.py").read_text()
+    script += "\npython3 - <<'CHECK_PI'\n" + pi_test + "\nCHECK_PI\n"
     args = ["-u", "murshid-os", "--", "/bin/sh", "-ec", script, "probe",
             "first" if first else "second", usb or "optical", "capture" if capture else "skip"]
     pid = request(stream, "guest-exec", path="/usr/sbin/runuser", arg=args, **{"capture-output": True})["pid"]
-    for _ in range(520 if capture else 355):
+    for _ in range(820 if capture else 655):
         status = request(stream, "guest-exec-status", pid=pid)
         if status["exited"]:
             for field in ("out-data", "err-data"):

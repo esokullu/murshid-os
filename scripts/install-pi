@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Assemble Companion's private Linux runtime in the native ISO packer. No
+# installation commands or network access are needed on the live machine.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+packer=${PACKER:?Set PACKER to the ISO builder}
+target=${ARCH:-amd64}
+host=$(docker exec "$packer" dpkg --print-architecture)
+release=v24.24.0
+mkdir -p .work/cache
+
+# Archive hashes from the pinned Companion release, internal/developeride/node_dist.go.
+stage_node() {
+    local cpu digest name archive
+    case "$1" in
+        arm64) cpu=arm64; digest=b6f6681e3560e4d61ffbcd6686e25640624276f4b6b28015647bbeee0fb9a5a8 ;;
+        amd64) cpu=x64; digest=dde10a3a9dc4b3a942ecd0aef322dd9ed3ad869eebe7988cfba8101efd6ea937 ;;
+        *) echo "Unsupported Pi architecture: $1" >&2; exit 2 ;;
+    esac
+    name="node-$release-linux-$cpu"
+    archive=".work/cache/$name.tar.gz"
+    if [ ! -f "$archive" ]; then
+        curl --fail --location --silent --show-error --retry 3 --proto '=https' \
+            "https://nodejs.org/dist/$release/$name.tar.gz" -o "$archive.$$.part"
+        mv "$archive.$$.part" "$archive"
+    fi
+    printf '%s  %s\n' "$digest" "$archive" | shasum -a 256 -c -
+    docker exec -i "$packer" tar xzf - --no-same-owner -C "$2" \
+        "$name/LICENSE" "$name/bin/node" "$name/bin/npm" "$name/bin/npx" "$name/lib/node_modules/npm" <"$archive"
+}
+
+stage=$(docker exec "$packer" mktemp -d /tmp/pi.XXXXXXXX)
+trap 'docker exec "$packer" rm -rf "$stage"' EXIT
+docker exec "$packer" mkdir "$stage/runtime" "$stage/app"
+stage_node "$target" "$stage/runtime"
+tools="$stage/runtime"
+if [ "$host" != "$target" ]; then
+    stage_node "$host" "$stage"
+    tools="$stage"
+fi
+docker cp pi/package.json "$packer:$stage/app/"
+docker cp pi/package-lock.json "$packer:$stage/app/"
+docker exec -w "$stage/app" "$packer" sh -ec '
+    set -eu
+    stage=$1
+    arch=$2
+    cpu=$arch
+    if [ "$arch" = amd64 ]; then cpu=x64; fi
+    bin=$(echo "$3"/node-*/bin)
+    export PATH="$bin:$PATH" HOME="$stage"
+    # Use the packer CPU to run npm, and the guest CPU for native packages.
+    npm ci --os=linux --libc=glibc --cpu="$cpu" --ignore-scripts --no-audit --no-fund \
+        --no-update-notifier --cache=/tmp/pi-npm-cache --registry=https://registry.npmjs.org/
+    web=node_modules/@agegr/pi-web
+    version=$(node -p "require(\"./$web/package.json\").version")
+    test -x node_modules/.bin/pi && test -x node_modules/.bin/pi-web
+    test -s "$web/.next/BUILD_ID"
+    test -s "$web/bin/next-server.js"
+    test -s node_modules/next/dist/bin/next
+    test -d "node_modules/@next/swc-linux-$cpu-gnu"
+    test -s "node_modules/node-pty/prebuilds/linux-$cpu/pty.node"
+    echo "0fcdab255ef30de209d59902d92db510e629ee24921b63dd0f50416cc5c9ec65  $web/bin/pi-web.js" | sha256sum -c -
+    # Keep the two real directories named exactly as Companion expects.
+    cd "$stage/runtime"
+    app="pi-web-$version-linux-$arch"
+    mv "$stage/app" "$app"
+    ln -s "$app" app
+    ln -s "node-$4-linux-$cpu" node
+    test -x node/bin/node
+    test -f node/lib/node_modules/npm/bin/npm-cli.js
+    dest=/rootfs/opt/murshid-os/developer-ide
+    mkdir -p "$(dirname "$dest")"
+    if [ -e "$dest" ]; then mv "$dest" "$stage/previous"; fi
+    mv "$stage/runtime" "$dest"
+' pi "$stage" "$target" "$tools" "$release"

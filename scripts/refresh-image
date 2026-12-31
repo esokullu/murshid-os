@@ -11,6 +11,25 @@ esac
 image="murshid-os-0.1-$arch.iso"
 log=".work/pack-$arch.log"
 mkdir -p .work output
+# Full builds already installed this binary in the guest. Retained packers
+# must pick up the current source pin and OS patch on every refresh.
+case "${1:-}" in
+    '') ARCH="$arch" scripts/build-companion
+        docker exec -i "$packer" sh -ec '
+            dest=/rootfs/usr/local/bin/webbrain-companion
+            cat >"$dest.new"
+            chmod 755 "$dest.new"
+            mv "$dest.new" "$dest"
+        ' <".work/cache/webbrain-companion-$arch" ;;
+    --from-guest) ;;
+    *) echo "Usage: scripts/refresh-image [--from-guest]" >&2; exit 2 ;;
+esac
+# Keep Murshid's fallback and the system executable identical on both architectures.
+docker exec "$packer" sh -ec '
+    cd /rootfs
+    test -x usr/local/bin/webbrain-companion
+    ln -f usr/local/bin/webbrain-companion opt/Murshid/resources/companion/webbrain-companion
+'
 archive=/rootfs/opt/Murshid/resources/app.asar
 # Retain a pristine input outside the live root so refreshes never stack patches.
 docker exec "$packer" sh -ec 'test -f /tmp/stock.asar || cp "$1" /tmp/stock.asar' sh "$archive"
@@ -20,8 +39,8 @@ node scripts/desktop-asar.cjs ".work/stock-$arch.asar" ".work/desktop-$arch.asar
 docker exec -i "$packer" sh -ec 'cat >"$1"; chown root:root "$1"; chmod 644 "$1"; test -x /rootfs/usr/bin/wlrctl' \
     sh "$archive" <".work/desktop-$arch.asar"
 
-# The bundled extension lives outside app.asar. Backport only WebBrain #921
-# to the three files shipped with Murshid 0.2.1, also on repeated refreshes.
+# Keep the untouched extension inputs outside the image. Older packers have
+# only the three onboarding files in stock-panel.tar.
 extension=/rootfs/opt/Murshid/resources/extensions/webbrain
 panel=$(mktemp -d .work/panel.XXXXXXXX)
 trap 'rm -rf "$panel"' EXIT
@@ -34,9 +53,20 @@ docker exec -w "$extension" "$packer" sh -ec '
 ' sh "${files[@]}" | tar xf - -C "$panel"
 git apply --directory="$panel" browser/webbrain-onboarding.patch
 node --check "$panel/src/ui/sidepanel.js"
+manager=src/providers/manager.js
+mkdir -p "$panel/src/providers"
+docker exec -w "$extension" "$packer" sh -ec '
+    test -f /tmp/stock-manager.js || cp "$1" /tmp/stock-manager.js
+    cat /tmp/stock-manager.js
+' sh "$manager" >"$panel/$manager"
+git apply --directory="$panel" browser/webbrain-device.patch
+node --input-type=module --check <"$panel/$manager"
+node scripts/test-device.cjs "$panel/$manager"
+files+=("$manager")
 COPYFILE_DISABLE=1 tar -cf - -C "$panel" "${files[@]}" |
     docker exec -i -w "$extension" "$packer" tar xf - --no-same-owner --warning=no-unknown-keyword
 
+ARCH="$arch" PACKER="$packer" scripts/install-pi
 docker cp scripts/pack "$packer:/tmp/pack"
 COPYFILE_DISABLE=1 tar -cf - overlay iso usb scripts/usb-initrd | docker exec -i -e ARCH="$arch" "$packer" /tmp/pack >"$log" 2>&1 || { tail -30 "$log"; exit 1; }
 tail -10 "$log"

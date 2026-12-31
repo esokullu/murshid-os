@@ -1,0 +1,42 @@
+233ca69011fd458f5e6db5650580bac08dab762bba54ad5b956c6d93821ceb34  murshid-os-0.1-arm64.iso
+aarch64
+Vendor ID:                               Apple
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion running from the OS image
+OK     Matching Murshid fallback
+OK     Companion loopback service
+OK     WebBrain Companion 0.8.0-murshid-os with Pi Web settings
+OK     Installed Hermes renderer
+OK     Pi CLI on PATH
+OK     Pi Web on PATH
+OK     Bundled Pi runtime
+OK     Bubblewrap namespace
+OK     One local gateway
+OK     Hermes on loopback
+OK     Electron 45.2.3 arm64 and Blood 0.1.10 offline text + PNG
+OK     No network interface except loopback
+ripgrep 14.1.1
+fdfind 10.2.0
+OK     Pi CLI help
+OK     Re-enabled without a download
+OK     Direct pi-web launcher served the loopback API
+OK     Added live reset marker to the Pi Web profile
+OK     pi 1.12.0 available offline
+OK     pi-web 0.26.1 available offline
+OK     Companion opened Pi Web in Murshid and web-auth responded
+OK     Companion stopped Pi Web and returned to ready
+lo
+OK     Pi Web live marker gone after a cold boot
+1.12.0
+0.26.1
+OK     Pi Web ready after cold boot, server idle
