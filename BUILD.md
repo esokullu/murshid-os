@@ -36,11 +36,11 @@ labwc önce normal çalışma alanında odak alabilen üst pencereyi arar. Bu ar
 
 ## Masaüstü için tarayıcı uyarlaması
 
-[desktop-asar.cjs](scripts/desktop-asar.cjs) yalnızca paketleyicideki Murshid 0.2.1 arşivini kabul eder. SHA-256 özetini doğrular, geçici dizinde [masaüstü yamasını](browser/murshid-os.patch) uygular ve JavaScript dosyalarını denetler. [refresh-image](scripts/refresh-image) güncellenmiş arşivi kalıbın içine kopyalar. Orijinal arşiv paketleyicide ayrı tutulur. Tekrar paketleme aynı yamayı iki kez uygulamaz.
+[refresh-image](scripts/refresh-image) iki mimaride de Murshid 0.3.0 önizlemesini ve WebBrain 58.4.0 uzantısını [sabitlenmiş Git sürümünden](browser/webbrain-revision) alır. [desktop-asar.cjs](scripts/desktop-asar.cjs) yayımlanmış 0.2.1 Linux arşivinin SHA-256 özetini, Electron sürümünü ve uygulama bağımlılıklarının uyumunu doğrular. Bağımlılıkları korur, uygulamayı ve simgeleri kaynak koddan yeniler, [masaüstü yamasını](browser/murshid-os.patch) uygular ve JavaScript dosyalarını denetler. Debian paket listesi taban paketin sürümünü, tarayıcının Hakkında ekranı çalışan uygulamanın sürümünü gösterir.
 
-WebBrain 58.1.0 uzantısı `app.asar` dışında yer alır. Paketleyici her iki mimaride de [WebBrain #921](https://github.com/esokullu/webbrain/pull/921) içindeki [kurulum paneli değişikliklerini](browser/webbrain-onboarding.patch) uzantının HTML, JavaScript ve CSS dosyalarına uygular. Bu üç dosyanın özgün kopyasını kalıbın dışında saklar. Düzeltmeyi içeren bir Murshid sürümüne geçerken bu adımı ve yamayı kaldır.
+WebBrain uzantısı `app.asar` dışında yer alır. Paketleyici her çalıştığında uzantının tamamını aynı kaynaktan yeniler. Böylece kurulum panelindeki kaydırma düzeltmesi ve tarayıcının Easel notları için gereken `murshid-notes.html` birlikte gelir.
 
-[Cihaz kimliği yaması](browser/webbrain-device.patch) canlı profilde rastgele bir UUID v4 üretir. Aynı donanım ayarlarıyla açılan sanal makinelerin abonelik paylaşmasını önler. Paketleyici `src/providers/manager.js` dosyasının özgün kopyasını ayrıca saklar. [Profil testi](scripts/test-device.cjs) eşzamanlı ilk açılışı, uzantının yeniden yüklenmesini, eski kimliğin değişmesini ve profillerin ayrılığını denetler. Murshid yalnızca varsayılan profilden Companion’a kimlik iletir.
+[Cihaz kimliği yaması](browser/webbrain-device.patch) canlı profilde rastgele bir UUID v4 üretir. Aynı donanım ayarlarıyla açılan sanal makinelerin abonelik paylaşmasını önler. [Profil testi](scripts/test-device.cjs) eşzamanlı ilk açılışı, uzantının yeniden yüklenmesini, eski kimliğin değişmesini ve profillerin ayrılığını denetler. Murshid yalnızca varsayılan profilden Companion’a kimlik iletir.
 
 Kısa ekranlarda denemek için WebBrain panelini açıp **Choose a model** adımına ilerle. Tercihleri iki parmakla veya Page Down ile kaydırırken **Back** ve **Start** görünür kalmalı. Tüm tercihler zaten görünüyorsa paneli daraltarak tekrar dene. Kaydırma yönünü işletim sistemi belirler.
 
@@ -79,7 +79,7 @@ WebBrain kopyası olmayan bir makinede proje dizininde şu hazırlığı yapabil
 ```sh
 export WEBBRAIN_DIR="$PWD/.work/webbrain"
 git init -q "$WEBBRAIN_DIR"
-git -C "$WEBBRAIN_DIR" fetch --depth=1 https://github.com/webbrain-one/webbrain.git 470b72274e1bf7d768c97047ddb821589a97a8a3
+git -C "$WEBBRAIN_DIR" fetch --depth=1 https://github.com/webbrain-one/webbrain.git 470b72274e1bf7d768c97047ddb821589a97a8a3 "$(cat browser/webbrain-revision)"
 npm install --prefix . --no-save --package-lock=false --ignore-scripts @electron/asar@3.4.1
 ```
 

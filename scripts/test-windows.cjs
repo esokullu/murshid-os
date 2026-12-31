@@ -4,14 +4,25 @@
 const assert = require("node:assert/strict")
 const vm = require("node:vm")
 const {EventEmitter} = require("node:events")
+const {execFileSync} = require("node:child_process")
+const {readFileSync} = require("node:fs")
 const p = require("node:path")
 const root = p.resolve(__dirname, '..')
 const webbrain = process.env.WEBBRAIN_DIR || p.join(root, '../webbrain2')
 const asar = require(require.resolve('@electron/asar', {
   paths: [p.resolve(webbrain, 'apps/murshid'), root],
 }))
-function run(archive,platform,argv,profile="default") {
-  const read = file=>asar.extractFile(p.join(root,".work",archive+".asar"), "app/"+file+".js").toString()
+// The stock .deb provides the runtime, not the current browser code.
+const rev = readFileSync(p.join(root, 'browser/webbrain-revision'), 'utf8').trim()
+const original = new Map()
+function upstream(file) {
+  if (!original.has(file)) {
+    original.set(file, execFileSync('git', ['-C', webbrain, 'show',
+      rev+':apps/murshid/app/'+file+'.js'], {encoding:'utf8'}))
+  }
+  return original.get(file)
+}
+function run(read,platform,argv,profile="default") {
   const process={platform,argv}
   const display={id:1,workArea:{x:0,y:36,width:1280,height:764}}
   const dummy=class{}
@@ -82,8 +93,8 @@ function run(archive,platform,argv,profile="default") {
   }
   return [create(),create(),create({appMode:true}),create({incognito:true})]
 }
-function checkDeviceRetry(archive) {
-  const source=asar.extractFile(p.join(root,'.work',archive+'.asar'), 'app/companion.js').toString()
+function checkDeviceRetry(read) {
+  const source=read('companion')
   const mod={exports:{}}
   vm.runInNewContext(source, {module:mod,require:()=>({})})
   for (const osMode of [false,true]) {
@@ -103,14 +114,21 @@ function checkDeviceRetry(archive) {
 const args = process.argv.slice(2)
 for(const arch of args.length ? args : ['arm64','amd64']){
   assert(['arm64','amd64'].includes(arch))
-  const patched="desktop-"+arch
+  const archive=p.join(root,'.work','desktop-'+arch+'.asar')
+  const extract=file=>asar.extractFile(archive,file).toString()
+  const patched=file=>extract('app/'+file+'.js')
+  assert.equal(JSON.parse(extract('package.json')).version,'0.3.0')
+  const html=extract('app/ui/index.html')
+  assert.match(html, /id="strip">\s*<div id="tabs"/)
+  assert.doesNotMatch(html, /id="(?:brand|strip-lead)"/)
+  assert.equal(patched('easel-notes'), upstream('easel-notes'))
   checkDeviceRetry(patched)
   for(const os of ['linux','darwin','win32']){
-    const baseline=run('stock-'+arch,os,[])
+    const baseline=run(upstream,os,[])
     assert.deepEqual(run(patched,os,[]),baseline)
     if(os!=='linux')assert.deepEqual(run(patched,os,['--murshid-os']),baseline)
     assert.equal(baseline[0].quota,64)
-    console.log(arch,os,"normal and secondary windows match original archive")
+    console.log(arch,os,"normal and secondary windows match pinned Murshid source")
   }
   const [main,...others]=run(patched,'linux',['--murshid-os'])
   assert(main.max && main.immediate && main.visible && main.blocked && main.newTabs===1)

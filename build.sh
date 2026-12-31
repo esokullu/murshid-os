@@ -24,6 +24,7 @@ download() {
     fi
     printf '%s  %s\n' "$2" "$path" | shasum -a 256 -c -
 }
+# Linux runtime base. scripts/refresh-image installs the pinned browser and extension.
 download murshid.deb 24100578d7da63c25a48f0fdd8a87b4a33227d10bae80146dcb93fbbd5ece536 \
     https://github.com/webbrain-one/webbrain/releases/download/murshid-v0.2.1/Murshid-0.2.1-linux-amd64.deb
 if [ "$arch" = arm64 ]; then

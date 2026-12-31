@@ -7,7 +7,7 @@ fi
 settings="$HOME/.config/Murshid/murshid-settings.json"
 mkdir -p "$HOME/.config/Murshid"
 if [ ! -e "$settings" ]; then
-    printf '%s\n' '{"layoutMode":"chrome","layoutChosen":true,"restoreLastSession":true}' >"$settings"
+    printf '%s\n' '{"layoutMode":"chrome","restoreLastSession":true}' >"$settings"
 fi
 # Seed only the preference. Companion generates fresh credentials and keeps
 # its writable agent profile outside the read-only runtime on every boot.
