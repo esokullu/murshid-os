@@ -1,0 +1,777 @@
+diff --git a/go.mod b/go.mod
+index 80d6696..2ab376b 100644
+--- a/go.mod
++++ b/go.mod
+@@ -9,6 +9,7 @@ require (
+ 	github.com/atotto/clipboard v0.1.4
+ 	github.com/dlclark/regexp2 v1.12.0
+ 	github.com/ebitengine/purego v0.11.2
++	github.com/fsnotify/fsnotify v1.9.0
+ 	github.com/gin-gonic/gin v1.10.1
+ 	github.com/mattn/go-isatty v0.0.20
+ 	github.com/router-for-me/CLIProxyAPI/v8 v8.0.35
+@@ -28,7 +29,6 @@ require (
+ 	github.com/cloudwego/base64x v0.1.4 // indirect
+ 	github.com/cloudwego/iasm v0.2.0 // indirect
+ 	github.com/dlclark/regexp2/v2 v2.5.1 // indirect
+-	github.com/fsnotify/fsnotify v1.9.0 // indirect
+ 	github.com/gabriel-vasile/mimetype v1.4.3 // indirect
+ 	github.com/gin-contrib/sse v0.1.0 // indirect
+ 	github.com/go-playground/locales v0.14.1 // indirect
+diff --git a/internal/app/desktop_tray.go b/internal/app/desktop_tray.go
+new file mode 100644
+index 0000000..d4e22ac
+--- /dev/null
++++ b/internal/app/desktop_tray.go
+@@ -0,0 +1,212 @@
++package app
++
++import (
++	"encoding/json"
++	"fmt"
++	"os"
++	"os/exec"
++	"strconv"
++	"strings"
++
++	"github.com/esokullu/webbrain-systray/internal/i18n"
++	"github.com/esokullu/webbrain-systray/internal/osutil"
++	"github.com/esokullu/webbrain-systray/internal/tray"
++)
++
++const dropdown = "/usr/local/lib/murshid-os/companion-menu"
++
++// LinuxTray uses the host's native DBusMenu for management. A Waybar left
++// click invokes the OS GTK dropdown. Without the helper export the full
++// hierarchy to the native host instead (StatusNotifierItem.ItemIsMenu).
++func (a *App) LinuxTray(act MenuActions) func() []tray.Item {
++	info, err := os.Stat(dropdown)
++	if err != nil || info.Mode()&0111 == 0 || os.Getenv("WAYLAND_DISPLAY") == "" {
++		return func() []tray.Item { return a.desktopItems(act, false, true) }
++	}
++	tray.SetOnTap(func() { a.showDropdown(act) })
++	return func() []tray.Item { return a.desktopItems(act, true, true) }
++}
++
++func (a *App) desktopItems(act MenuActions, quick, management bool) []tray.Item {
++	s := a.Snapshot()
++	a.mu.Lock()
++	h := a.hermes
++	a.mu.Unlock()
++	panel := func(title, view string) tray.Item {
++		return tray.Item{Title: title, OnClick: func() { act.OpenPanel(view) }}
++	}
++	sep := tray.Item{Separator: true}
++	status := i18n.T("stopped")
++	if s.Running {
++		status = i18n.T("tray_connected")
++	}
++	items := []tray.Item{{Title: "WebBrain Companion · " + status, Detail: status, Active: s.Running, Secondary: true, Disabled: true}}
++	quota := compassItem(act, s)
++	if r := s.Compass.RemainingPct(); r != nil && s.Compass.Status == "ok" {
++		name, _, _ := strings.Cut(quota.Title, "   ")
++		quota.Title = name + "   " + percent(*r)
++	}
++	items = append(items, quota, sep)
++	if h.cli.Path != "" || h.failed || h.checked.IsZero() {
++		var rows []tray.Item
++		switch {
++		case h.checked.IsZero():
++			rows = []tray.Item{{Title: i18n.T("tray_bot_check"), Disabled: true}}
++		case h.failed:
++			rows = []tray.Item{{Title: i18n.T("hermes_retry"), OnClick: func() { a.refreshHermes(true) }}}
++		default:
++			rows = agentRows(h, a.openHermes)
++		}
++		if len(rows) > 0 {
++			rows = append(rows, sep)
++		}
++		if h.cli.Webapp {
++			if _, err := os.Stat(dropdown); err == nil {
++				rows = append(rows, tray.Item{Title: "+  " + i18n.T("tray_create_agent"), OnClick: a.createDesktopAgent})
++			}
++		}
++		rows = append(rows, tray.Item{Title: "↻  " + i18n.T("tray_refresh_agent"), OnClick: func() { a.refreshHermes(true) }},
++			tray.Item{Title: i18n.T("tray_bot_hint"), Secondary: true, Disabled: true})
++		title := i18n.T("hermes_agents")
++		if !h.checked.IsZero() && !h.failed {
++			title = fmt.Sprintf("%s (%d)", title, len(h.cli.Agents))
++		}
++		items = append(items, tray.Item{Title: title, Children: rows})
++	}
++	ide := developerItems(s, act, a.IDE.Action)
++	for i := range ide {
++		ide[i].Title = strings.Replace(ide[i].Title, "Developer IDE", "Pi Web", 1)
++		ide[i].Title = strings.Replace(ide[i].Title, "Pi Web’yi", "Pi Web’i", 1)
++	}
++	items = append(items, ide...)
++	if management {
++		if s.Running {
++			url := s.BaseURL + "/v1"
++			items = append(items, tray.Item{Title: i18n.T("copy") + "  " + url, OnClick: func() { _ = osutil.Copy(url) }})
++		}
++		items = append(items, voiceItems(s, act, a.enableVoice, a.disableVoice)...)
++		if quick {
++			items = append(items, panel(i18n.T("add"), "add"))
++		}
++		items = append(items, a.updateItems(s)...)
++	}
++	if !quick {
++		model := s.Local.ModelName
++		if model == "" {
++			model = i18n.T("tray_local_models")
++		}
++		items = append(items, tray.Item{Title: i18n.T("tray_local_models"), Children: []tray.Item{
++			panel(model, "local"), panel(i18n.T("tray_decision_model"), "decision"),
++		}})
++		accounts := []tray.Item{quota}
++		names := sharedNames(s.Accounts)
++		for _, account := range s.Accounts {
++			view := "account:" + account.Name
++			accounts = append(accounts, panel(planLine(account, names[account.ProviderName]), view))
++			if s.ShowAllUsage && !account.Disabled && account.Quota.Status == "ok" {
++				for _, row := range account.Quota.Rows {
++					accounts = append(accounts, panel(usageLine(row), view))
++				}
++			}
++		}
++		accounts = append(accounts, sep, panel(i18n.T("add"), "add"))
++		items = append(items, tray.Item{Title: i18n.T("tray_subscriptions"), Children: accounts})
++	}
++	items = append(items, sep, panel(i18n.T("tray_settings"), "settings"), panel(i18n.T("tray_open_companion"), ""))
++	if management {
++		items = append(items, tray.Item{Title: i18n.T("quit"), OnClick: act.Quit})
++	}
++	return items
++}
++
++func (a *App) createDesktopAgent() {
++	if err := exec.CommandContext(a.ctx, dropdown, "--create", i18n.Lang()).Run(); err == nil {
++		a.refreshHermes(true)
++	}
++}
++
++// Pass only display strings and opaque indices over private pipes. No
++// panel tokens, profile credentials, command names or shell evaluation.
++type popupRow struct {
++	Title    string
++	Tip      string
++	Detail   string
++	Active   bool
++	Action   int
++	Disabled bool
++	Children []popupRow `json:",omitempty"`
++}
++
++func popupRows(items []tray.Item, actions *[]func()) []popupRow {
++	var rows []popupRow
++	for _, item := range items {
++		row := popupRow{Title: item.Title, Tip: item.Tooltip, Detail: item.Detail, Active: item.Active, Disabled: item.Disabled}
++		if item.Detail != "" {
++			row.Title = strings.TrimSuffix(item.Title, " · "+item.Detail)
++			row.Title = strings.TrimSuffix(row.Title, "   ·   "+item.Detail)
++		}
++		if item.OnClick != nil && !item.Disabled {
++			*actions = append(*actions, item.OnClick)
++			row.Action = len(*actions)
++		}
++		row.Children = popupRows(item.Children, actions)
++		rows = append(rows, row)
++	}
++	return rows
++}
++
++func (a *App) showDropdown(act MenuActions) {
++	a.mu.Lock()
++	if a.hermes.popup != nil {
++		a.mu.Unlock()
++		return
++	}
++	updates := make(chan struct{}, 1)
++	a.hermes.popup = updates
++	a.mu.Unlock()
++	defer func() { a.mu.Lock(); a.hermes.popup = nil; a.mu.Unlock() }()
++	a.RefreshHermes()
++	cmd := exec.CommandContext(a.ctx, dropdown)
++	input, err := cmd.StdinPipe()
++	if err != nil {
++		return
++	}
++	defer input.Close()
++	done := make(chan string, 1)
++	go func() {
++		result, err := cmd.Output()
++		if err != nil {
++			done <- "fallback"
++			return
++		}
++		done <- strings.TrimSpace(string(result))
++	}()
++	// Keep old callbacks mapped to the same profile if the list changes
++	// between pointer-down and receiving the response.
++	var actions []func()
++	enc := json.NewEncoder(input)
++	for {
++		if err := enc.Encode(popupRows(a.desktopItems(act, false, false), &actions)); err != nil {
++			if a.ctx.Err() == nil {
++				act.OpenPanel("")
++			}
++			return
++		}
++		select {
++		case <-updates:
++			continue
++		case <-a.ctx.Done():
++			return
++		case result := <-done:
++			if result == "fallback" && a.ctx.Err() == nil {
++				act.OpenPanel("")
++				return
++			}
++			id, err := strconv.Atoi(result)
++			if err == nil && id > 0 && id <= len(actions) {
++				go actions[id-1]()
++			}
++			return
++		}
++	}
++}
+diff --git a/internal/app/desktop_tray_test.go b/internal/app/desktop_tray_test.go
+new file mode 100644
+index 0000000..4aed6d0
+--- /dev/null
++++ b/internal/app/desktop_tray_test.go
+@@ -0,0 +1,126 @@
++package app
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++
++	"github.com/esokullu/webbrain-systray/internal/hermes"
++	"github.com/esokullu/webbrain-systray/internal/i18n"
++	"github.com/esokullu/webbrain-systray/internal/tray"
++)
++
++func startWatcher(t *testing.T, home string, interval time.Duration) func() {
++	t.Helper()
++	ctx, cancel := context.WithCancel(context.Background())
++	done := make(chan struct{})
++	changed := make(chan struct{}, 10)
++	go func() {
++		defer close(done)
++		watchProfiles(ctx, home, interval, 40*time.Millisecond, func() { changed <- struct{}{} })
++	}()
++	t.Cleanup(func() { cancel(); <-done })
++	wait := func() {
++		t.Helper()
++		select {
++		case <-changed:
++		case <-time.After(3 * time.Second):
++			t.Fatal("no profile refresh")
++		}
++	}
++	wait() // initial scan follows watcher registration
++	return wait
++}
++
++func TestProfileEvents(t *testing.T) {
++	home := t.TempDir()
++	wait := startWatcher(t, home, time.Hour)
++	profile := filepath.Join(home, ".hermes", "profiles", "denemeci")
++	if err := os.MkdirAll(profile, 0700); err != nil {
++		t.Fatal(err)
++	}
++	wait()
++	if err := os.WriteFile(filepath.Join(profile, "profile.yaml"), []byte("name: Test"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	wait()
++	if err := os.Rename(profile, profile+"2"); err != nil {
++		t.Fatal(err)
++	}
++	wait()
++	if err := os.RemoveAll(profile + "2"); err != nil {
++		t.Fatal(err)
++	}
++	wait()
++}
++
++func TestPeriodicProfileCheckWithoutWatcher(t *testing.T) {
++	wait := startWatcher(t, "", 50*time.Millisecond)
++	wait()
++}
++
++func TestDesktopMenu(t *testing.T) {
++	defer i18n.Set(i18n.Lang())
++	i18n.Set("en")
++	a := newTestApp(t, "0.8.0-murshid-os")
++	a.hermes = hermesState{checked: time.Now(), cli: hermes.Installation{Webapp: true, Path: "/bin/hermes", Agents: []hermes.Agent{
++		{ID: "denemeci", Name: "Demo", GatewayRunning: true},
++	}}}
++	view := "unknown"
++	act := MenuActions{OpenPanel: func(v string) { view = v }, Quit: func() {}}
++	var actions []func()
++	find := func(rows []popupRow, title string) popupRow {
++		t.Helper()
++		for _, row := range rows {
++			if row.Title == title {
++				return row
++			}
++		}
++		t.Fatalf("missing %q in %+v", title, rows)
++		return popupRow{}
++	}
++	rows := popupRows(a.desktopItems(act, false, false), &actions)
++	agents := find(rows, "Hermes agents (1)").Children
++	bot := find(agents, "Demo")
++	if bot.Action == 0 || !bot.Active || bot.Tip != "Hermes · denemeci" || bot.Detail != "Gateway running" {
++		t.Fatal(bot)
++	}
++	if !find(agents, i18n.T("tray_bot_hint")).Disabled || find(agents, "↻  Refresh").Action == 0 {
++		t.Fatal(agents)
++	}
++	if len(find(rows, "Local models").Children) == 0 || len(find(rows, "Subscriptions").Children) == 0 {
++		t.Fatal(rows)
++	}
++	settings := find(rows, "Settings")
++	actions[settings.Action-1]()
++	if view != "settings" {
++		t.Fatal(view)
++	}
++	quick := popupRows(a.desktopItems(act, true, true), &actions)
++	find(quick, i18n.T("quit"))
++	actions[find(rows, "Open Companion").Action-1]()
++	if view != "" {
++		t.Fatal(view)
++	}
++}
++
++func TestAgentClickSurvivesReordering(t *testing.T) {
++	var actions []func()
++	selected := ""
++	add := func(id string) []popupRow {
++		h := hermesState{cli: hermes.Installation{Webapp: true, Agents: []hermes.Agent{{ID: id, Name: "Same"}}}}
++		items := agentRows(h, func(id string) { selected = id })
++		return popupRows(append(items, tray.Item{Disabled: true, OnClick: func() { t.Fatal("disabled") }}), &actions)
++	}
++	before := add("denemeci")
++	after := add("other")
++	if before[1].Action != 0 || after[1].Action != 0 {
++		t.Fatal("disabled target")
++	}
++	actions[before[0].Action-1]()
++	if selected != "denemeci" {
++		t.Fatal(selected)
++	}
++}
+diff --git a/internal/app/hermes.go b/internal/app/hermes.go
+index e23f697..ae8d502 100644
+--- a/internal/app/hermes.go
++++ b/internal/app/hermes.go
+@@ -16,6 +16,8 @@ type hermesState struct {
+ 	cli        hermes.Installation
+ 	checked    time.Time
+ 	refreshing bool
++	pending    bool
++	popup      chan struct{}
+ 	failed     bool
+ 	opening    string
+ 	openFailed bool
+@@ -25,8 +27,8 @@ func (h hermesState) offerInstall() bool {
+ 	return !h.checked.IsZero() && !h.failed && h.cli.Path == ""
+ }
+
+-// RefreshHermes runs at tray startup and on menu opens, never on a background
+-// timer. The native menu always renders the last completed list immediately.
++// Menu opens use the cache immediately and rate-limit discovery. Filesystem
++// events and explicit refreshes bypass the cache.
+ func (a *App) RefreshHermes() {
+ 	a.refreshHermes(false)
+ }
+@@ -34,11 +36,17 @@ func (a *App) RefreshHermes() {
+ func (a *App) refreshHermes(force bool) {
+ 	a.mu.Lock()
+ 	h := &a.hermes
+-	if h.refreshing || h.opening != "" || (!force && time.Since(h.checked) < 30*time.Second) {
++	if h.refreshing || h.opening != "" {
++		h.pending = h.pending || force
++		a.mu.Unlock()
++		return
++	}
++	if !force && time.Since(h.checked) < 30*time.Second {
+ 		a.mu.Unlock()
+ 		return
+ 	}
+ 	h.refreshing = true
++	h.pending = false
+ 	a.mu.Unlock()
+
+ 	go func() {
+@@ -48,6 +56,13 @@ func (a *App) refreshHermes(force bool) {
+ 		changed := h.checked.IsZero() || h.failed != (err != nil) || h.cli.Path != cli.Path ||
+ 			h.cli.Webapp != cli.Webapp || !slices.Equal(h.cli.Agents, cli.Agents)
+ 		h.cli, h.failed, h.refreshing, h.checked = cli, err != nil, false, time.Now()
++		again := h.pending
++		if changed && h.popup != nil {
++			select {
++			case h.popup <- struct{}{}:
++			default:
++			}
++		}
+ 		panelChanged := offered != h.offerInstall()
+ 		a.mu.Unlock()
+ 		if panelChanged && a.ctx.Err() == nil {
+@@ -55,6 +70,9 @@ func (a *App) refreshHermes(force bool) {
+ 		} else if changed {
+ 			a.hermesChanged()
+ 		}
++		if again && a.ctx.Err() == nil {
++			a.refreshHermes(true)
++		}
+ 	}()
+ }
+
+@@ -103,6 +121,14 @@ func hermesItems(h hermesState, open func(string), retry func()) []tray.Item {
+ 		return nil
+ 	}
+
++	bots := agentRows(h, open)
++	if len(h.cli.Agents) > 5 {
++		return []tray.Item{{Title: fmt.Sprintf("%s (%d)", i18n.T("hermes_agents"), len(h.cli.Agents)), Children: bots}}
++	}
++	return append([]tray.Item{{Title: i18n.T("hermes_agents"), Disabled: true, Secondary: true}}, bots...)
++}
++
++func agentRows(h hermesState, open func(string)) []tray.Item {
+ 	var bots []tray.Item
+ 	for _, bot := range h.cli.Agents {
+ 		state := i18n.T("hermes_offline")
+@@ -116,7 +142,7 @@ func hermesItems(h hermesState, open func(string), retry func()) []tray.Item {
+ 		if name == "default" && bot.ID == "default" {
+ 			name = i18n.T("hermes_default")
+ 		}
+-		item := tray.Item{Title: name + "   ·   " + state, Tooltip: "Hermes · " + bot.ID}
++		item := tray.Item{Title: name + "   ·   " + state, Tooltip: "Hermes · " + bot.ID, Detail: state, Active: bot.GatewayRunning}
+ 		if h.cli.Webapp && h.opening == "" {
+ 			item.OnClick = func() { open(bot.ID) }
+ 		} else {
+@@ -135,8 +161,5 @@ func hermesItems(h hermesState, open func(string), retry func()) []tray.Item {
+ 	if h.openFailed {
+ 		bots = append(bots, tray.Item{Title: i18n.T("hermes_failed"), Disabled: true, Secondary: true})
+ 	}
+-	if len(h.cli.Agents) > 5 {
+-		return []tray.Item{{Title: fmt.Sprintf("%s (%d)", i18n.T("hermes_agents"), len(h.cli.Agents)), Children: bots}}
+-	}
+-	return append([]tray.Item{{Title: i18n.T("hermes_agents"), Disabled: true, Secondary: true}}, bots...)
++	return bots
+ }
+diff --git a/internal/app/hermes_watch.go b/internal/app/hermes_watch.go
+new file mode 100644
+index 0000000..9b5f452
+--- /dev/null
++++ b/internal/app/hermes_watch.go
+@@ -0,0 +1,94 @@
++package app
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"time"
++
++	"github.com/fsnotify/fsnotify"
++)
++
++// WatchHermes runs only in the interactive Linux tray. Watch the parent as
++// well: a first profile can create both .hermes and profiles at once.
++func (a *App) WatchHermes() {
++	home, err := os.UserHomeDir()
++	if err != nil {
++		home = ""
++	}
++	watchProfiles(a.ctx, home, time.Minute, 350*time.Millisecond, func() { a.refreshHermes(true) })
++}
++
++func watchProfiles(ctx context.Context, home string, interval, debounce time.Duration, refresh func()) {
++	tick := time.NewTicker(interval)
++	defer tick.Stop()
++	timer := time.NewTimer(time.Hour)
++	timer.Stop()
++	defer timer.Stop()
++	base := filepath.Join(home, ".hermes")
++	profiles := filepath.Join(base, "profiles")
++	var events <-chan fsnotify.Event
++	var failures <-chan error
++	var watcher *fsnotify.Watcher
++	defer func() {
++		if watcher != nil {
++			watcher.Close()
++		}
++	}()
++	// Reconcile watches after rename/replacement, including watched metadata
++	// directories. Never walk profile contents or read any credentials.
++	attach := func() {
++		if home == "" {
++			return
++		}
++		if watcher == nil {
++			var err error
++			watcher, err = fsnotify.NewWatcher()
++			if err != nil {
++				return
++			}
++			events, failures = watcher.Events, watcher.Errors
++		}
++		for _, dir := range []string{home, base, profiles} {
++			_ = watcher.Add(dir)
++		}
++		dirs, _ := os.ReadDir(profiles)
++		for _, entry := range dirs {
++			if entry.IsDir() {
++				_ = watcher.Add(filepath.Join(profiles, entry.Name()))
++			}
++		}
++	}
++	attach()
++	refresh()
++	for {
++		select {
++		case <-ctx.Done():
++			return
++		case <-tick.C:
++			timer.Stop()
++			attach()
++			refresh()
++		case <-timer.C:
++			attach()
++			refresh()
++		case _, ok := <-failures:
++			if !ok {
++				failures = nil
++			} else {
++				timer.Reset(debounce)
++			}
++		case ev, ok := <-events:
++			if !ok {
++				events = nil
++				continue
++			}
++			parent, name := filepath.Dir(ev.Name), filepath.Base(ev.Name)
++			structural := ev.Has(fsnotify.Create) || ev.Has(fsnotify.Remove) || ev.Has(fsnotify.Rename)
++			if structural && (ev.Name == base || ev.Name == profiles || parent == profiles) ||
++				(parent == base || filepath.Dir(parent) == profiles) && name == "profile.yaml" && (structural || ev.Has(fsnotify.Write)) {
++				timer.Reset(debounce)
++			}
++		}
++	}
++}
+diff --git a/internal/app/menu.go b/internal/app/menu.go
+index d78d3d0..8398b1d 100644
+--- a/internal/app/menu.go
++++ b/internal/app/menu.go
+@@ -305,6 +305,15 @@ func (a *App) Menu(act MenuActions) []tray.Item {
+ 	items = append(items, compassItem(act, s))
+ 	items = append(items, developerItems(s, act, a.IDE.Action)...)
+ 	items = append(items, tray.Item{Separator: true})
++	items = append(items, a.updateItems(s)...)
++	return append(items,
++		tray.Item{Title: i18n.T("open_panel"), OnClick: func() { act.OpenPanel("") }},
++		tray.Item{Title: i18n.T("quit"), OnClick: act.Quit},
++	)
++}
++
++func (a *App) updateItems(s Snapshot) []tray.Item {
++	var items []tray.Item
+ 	if u := s.Update; u.Latest != "" && u.Supported {
+ 		switch u.State {
+ 		case "downloading":
+@@ -315,8 +324,5 @@ func (a *App) Menu(act MenuActions) []tray.Item {
+ 			items = append(items, tray.Item{Title: fmt.Sprintf(i18n.T("update_now"), u.Latest), OnClick: a.InstallUpdate})
+ 		}
+ 	}
+-	return append(items,
+-		tray.Item{Title: i18n.T("open_panel"), OnClick: func() { act.OpenPanel("") }},
+-		tray.Item{Title: i18n.T("quit"), OnClick: act.Quit},
+-	)
++	return items
+ }
+diff --git a/internal/hermes/cli.go b/internal/hermes/cli.go
+index ead22c4..0287f9e 100644
+--- a/internal/hermes/cli.go
++++ b/internal/hermes/cli.go
+@@ -5,6 +5,7 @@ package hermes
+ import (
+ 	"bytes"
+ 	"context"
++	"encoding/json"
+ 	"errors"
+ 	"io"
+ 	"os"
+@@ -102,6 +103,36 @@ func run(ctx context.Context, path string, args ...string) ([]byte, error) {
+ 	return cmd.Output()
+ }
+
++// The OS pins Hermes with a profile API for polling. Avoid starting the
++// entire CLI, counting skills and computing credential warnings on each scan.
++// Use the CLI fallback for custom installations or incompatible versions.
++const profileQuery = `
++import json, sys
++sys.path.insert(0, "/opt/hermes")
++from hermes_cli.profiles import list_profiles
++print(json.dumps([dict(ID=p.name, Name=p.display_name or p.name,
++                       GatewayRunning=p.gateway_running)
++                  for p in list_profiles(lazy_skill_count=True)]))
++`
++
++func bundledAgents(ctx context.Context, path string) ([]Agent, bool) {
++	real, err := filepath.EvalSymlinks(path)
++	if err != nil || real != "/opt/hermes/.venv/bin/hermes" {
++		return nil, false
++	}
++	out, err := run(ctx, "/opt/hermes/.venv/bin/python", "-I", "-c", profileQuery)
++	var agents []Agent
++	if err != nil || json.Unmarshal(out, &agents) != nil || agents == nil {
++		return nil, false
++	}
++	for _, agent := range agents {
++		if !profileID.MatchString(agent.ID) || agent.Name == "" || strings.IndexFunc(agent.Name, unicode.IsControl) >= 0 {
++			return nil, false
++		}
++	}
++	return agents, true
++}
++
+ // Discover returns an empty installation if Hermes is not installed. Do not
+ // run an unknown subcommand on older CLIs that can treat it as a prompt.
+ func Discover(ctx context.Context) (Installation, error) {
+@@ -109,8 +140,12 @@ func Discover(ctx context.Context) (Installation, error) {
+ 	if cli.Path == "" {
+ 		return cli, nil
+ 	}
+-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
++	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+ 	defer cancel()
++	if agents, ok := bundledAgents(ctx, cli.Path); ok {
++		cli.Webapp, cli.Agents = true, agents
++		return cli, nil
++	}
+ 	help, err := run(ctx, cli.Path, "--help")
+ 	if err != nil || !profileCommand.Match(help) {
+ 		return cli, errors.New("Hermes CLI unavailable")
+@@ -135,12 +170,6 @@ func (cli Installation) Open(ctx context.Context, id string) error {
+ 	}
+ 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute) // first launch builds the renderer
+ 	defer cancel()
+-	if id == "default" || id == "murshid-computer" {
+-		if _, err := os.Stat("/usr/local/bin/murshid-os-hermes"); err == nil {
+-			_, err = run(ctx, "/usr/local/bin/murshid-os-hermes")
+-			return err
+-		}
+-	}
+ 	out, err := run(ctx, cli.Path, "-p", id, "webapp")
+ 	if err != nil {
+ 		return err
+diff --git a/internal/i18n/i18n.go b/internal/i18n/i18n.go
+index ecc2dfb..cd15af5 100644
+--- a/internal/i18n/i18n.go
++++ b/internal/i18n/i18n.go
+@@ -10,6 +10,17 @@ import (
+
+ var catalog = map[string]map[string]string{
+ 	"en": {
++		"tray_connected":      "Connected",
++		"tray_local_models":   "Local models",
++		"tray_decision_model": "Decision model",
++		"tray_subscriptions":  "Subscriptions",
++		"tray_settings":       "Settings",
++		"tray_open_companion": "Open Companion",
++		"tray_create_agent":   "Create agent…",
++		"tray_refresh_agent":  "Refresh",
++		"tray_bot_hint":       "Updates may take up to a minute.",
++		"tray_bot_check":      "Checking profiles…",
++
+ 		"hermes_agents":  "Hermes agents",
+ 		"hermes_default": "Default",
+ 		"hermes_online":  "Gateway running",
+@@ -89,6 +100,17 @@ var catalog = map[string]map[string]string{
+ 		"menu_close":      "Close",
+ 	},
+ 	"tr": {
++		"tray_connected":      "Bağlı",
++		"tray_local_models":   "Yerel modeller",
++		"tray_decision_model": "Karar modeli",
++		"tray_subscriptions":  "Abonelikler",
++		"tray_settings":       "Ayarlar",
++		"tray_open_companion": "Companion’ı aç",
++		"tray_create_agent":   "Bot oluştur…",
++		"tray_refresh_agent":  "Yenile",
++		"tray_bot_hint":       "Güncelleme bir dakika sürebilir.",
++		"tray_bot_check":      "Profiller kontrol ediliyor…",
++
+ 		"hermes_agents":  "Hermes botları",
+ 		"hermes_default": "Varsayılan",
+ 		"hermes_online":  "Gateway açık",
+diff --git a/internal/tray/tray.go b/internal/tray/tray.go
+index 214a9b1..4635ecb 100644
+--- a/internal/tray/tray.go
++++ b/internal/tray/tray.go
+@@ -7,6 +7,8 @@ package tray
+ type Item struct {
+ 	Title     string
+ 	Tooltip   string
++	Detail    string // Status suffix shown separately by the GTK dropdown.
++	Active    bool
+ 	Disabled  bool
+ 	Checked   bool
+ 	Separator bool
+diff --git a/main.go b/main.go
+index 5edd30a..c477efc 100644
+--- a/main.go
++++ b/main.go
+@@ -15,6 +15,7 @@ import (
+ 	"os"
+ 	"os/signal"
+ 	"path/filepath"
++	"runtime"
+ 	"strings"
+ 	"sync"
+ 	"syscall"
+@@ -311,7 +312,13 @@ func main() {
+ 		return
+ 	}
+
+-	tray.SetOnTap(func() { open("") })
++	actions := app.MenuActions{OpenPanel: open, Quit: tray.Quit}
++	menu := func() []tray.Item { return a.Menu(actions) }
++	if runtime.GOOS == "linux" {
++		menu = a.LinuxTray(actions)
++	} else {
++		tray.SetOnTap(func() { open("") })
++	}
+ 	panelwin.QuitApp = tray.Quit
+ 	a.OnChange = tray.Refresh
+ 	go func() {
+@@ -325,12 +332,14 @@ func main() {
+ 	tray.Run(tray.Options{
+ 		Icon:    tray.Icon{Template: icons.Template, PNG: icons.PNG, ICO: icons.ICO},
+ 		Tooltip: tooltip,
+-		Menu: func() []tray.Item {
+-			return a.Menu(app.MenuActions{OpenPanel: open, Quit: tray.Quit})
+-		},
+-		OnOpen: a.RefreshHermes,
++		Menu:    menu,
++		OnOpen:  a.RefreshHermes,
+ 		OnReady: func() {
+-			a.RefreshHermes()
++			if runtime.GOOS == "linux" {
++				go a.WatchHermes()
++			} else {
++				a.RefreshHermes()
++			}
+ 			// Opening the app by hand shows the panel (the icon can be hidden in a
+ 			// full menu bar or the Windows overflow area); starting at login
+ 			// (--background) stays quiet.

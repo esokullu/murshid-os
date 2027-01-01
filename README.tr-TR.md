@@ -37,12 +37,13 @@ Kurulum temiz kalıbı kopyalar. Canlı oturumun sekmeleri, abonelikleri ve indi
 | İşlem | Denetim |
 | --- | --- |
 | Hermes’i aç | Üst çubukta **Hermes** veya Alt+H |
-| Profil seç | Pembe Companion simgesine sağ tıkla, **Hermes agents** altında profili seç |
+| Profil seç | Pembe Companion simgesine sol tıkla, **Hermes botları** altında profili seç |
+| Profil oluştur | **Hermes botları → Bot oluştur** mevcut Hermes oturumunu kullanır |
 | Karşılama sayfasını yeni sekmede aç | Sol üstteki **Murshid OS** logosuna tıkla |
 | Yeni sekme açmadan masaüstünü göster | **Murshid OS** logosuna sağ tıkla veya Ctrl+Alt+B kullan |
 | Küçültülmüş terminali geri getir | Üst çubukta terminal başlatıcısının yanındaki pencere simgesine tıkla |
 | Gizlediğin pencereye geri dön | Alt+Tab |
-| Abonelik kotalarını gör | Üst çubuktaki pembe **WebBrain Companion** simgesine sağ tıkla |
+| Abonelik kotalarını gör | Pembe **WebBrain Companion** simgesine sol tıkla ve **Abonelikler** seç |
 | Compass planını bağla | Companion menüsünden **WebBrain Compass → E-postayla giriş yap** seç |
 | Pi’yi terminalde aç | Alt+T ile terminali açıp proje dizininde `pi` çalıştır |
 | Pi Web’i aç | Hermes’in yanındaki **Pi Web** veya Alt+P |
@@ -73,9 +74,9 @@ Companion, Murshid’in varsayılan profilindeki WebBrain uzantısıyla aynı ci
 UTM’de birden fazla kalıp varsa **Murshid OS ARM64 Fast - Pi Ready** bu özelliği içeren test makinesidir. Yeni bir kalıp derlediysen [Companion ayarlarında](docs/tests/pi-default-arm64.png) **Developer IDE** altında **Ready · 0.26.1** yazısını kontrol et. Önceden oluşturulmuş UTM paketleri ISO yeniden derlendiğinde değişmez.
 
 - **Terminalde** proje dizinine geçip `pi` veya `pi-web` çalıştır. Yeni oturumda iki komut da Companion’ın Pi profilini kullanır. Kendi `~/.pi/agent` dizinin varsa veya `PI_CODING_AGENT_DIR` ayarladıysan terminaldeki seçimin korunur.
-- **Pi Web’i açmak için** pembe simgeye sağ tıkla ve **Developer IDE** seç. Pi Web, Murshid’de yeni sekmede açılır.
+- **Pi Web’i açmak için** pembe simgeye sol tıkla ve **Pi Web** seç. Pi Web, Murshid’de yeni sekmede açılır.
 - **Model seçimi** için Companion, kullanılabilir modelleri Pi Web kapalıyken de günceller. Yeni profilde erişim varsa **WebBrain Companion → WebBrain Compass Light** seçilir. Başka bir model seçersen yeniden açtığında seçimin korunur.
-- **Durdurmak için** Companion menüsünden **Stop Developer IDE** seç. Terminalden başlattığın sunucuyu o terminalde Ctrl+C ile durdurabilirsin.
+- **Durdurmak için** Companion menüsünden **Pi Web’i durdur** seç. Terminalden başlattığın sunucuyu o terminalde Ctrl+C ile durdurabilirsin.
 
 **Free oturumunda Light** için Cloud’un Murshid OS’e izin vermesi gerekir. Mevcut Cloud sürümü ücretsiz Companion isteklerini reddediyor. İzin verildiğinde yalnızca Light otomatik açılır ve yerel uygulamalar WebBrain uzantısıyla aynı haftalık kotayı kullanır. **Pi ve diğer yerel uygulamalar Compass Light’ı kullanabilsin** seçeneğiyle bunu kapatabilirsin. Ağ paylaşımı açıkken Compass yerel uygulamalara sunulmaz.
 
@@ -96,7 +97,7 @@ Ana pencerede küçültme, büyütme veya kapatma düğmeleri yoktur. Alt+F4 ana
 - **Masaüstü** — labwc ve Wayland üzerinde serbest yerleşimli pencereler, Waybar, foot, NetworkManager ve PipeWire çalışır. Canlı oturumdaki `murshid-os` kullanıcısı x64 kalıbında yalnızca sabit kurulum komutunu sudo ile çalıştırabilir. [Oturum ayarları](overlay/etc/xdg/labwc/autostart) ilk açılışta klasik sekme düzenini seçer. Daha sonra bu düzeni Murshid ayarlarından değiştirebilirsin.
 - **Tarayıcı** — İki mimaride de [kaynaktan derlenen Murshid 0.3.0 önizlemesi](https://github.com/webbrain-one/webbrain/tree/c8f03308fea884ed504f506f99648105d81eb07b/apps/murshid), WebBrain 58.4.0 ve Blood bulunur. Sistem çubuğundaki fes masaüstünü öne getirir. Yatay sekmeler tarayıcının sol kenarından başlar. Her iki makinede de çizim yazılımsaldır. Tarayıcı sandbox’ı ve Blood için Bubblewrap etkin kalır.
 - **Ajan** — [Hermes 1.1.2](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.2), Python ortamı ve önceden derlenmiş Webapp ISO’dadır. [Başlatıcı](overlay/usr/local/bin/murshid-os-start) kişisel profili 9120, `murshid-computer` profilini 9121 bağlantı noktasında yerel olarak açar. İkinci profil, abonelik bilgilerini kopyalamadan Companion üzerinden çalışır.
-- **Companion** — [0.8.0](https://github.com/webbrain-one/webbrain/releases/tag/systray-v0.8.0) tabanlı `0.8.0-murshid-os` oturum başında başlar. Murshid de `MURSHID_COMPANION` ile aynı kopyaya yöneltilir. OS’e özgü Hermes menüsü profilleri Hermes CLI üzerinden alır. Profil seçimi Webapp’i açar. Murshid’in sekme okuma ve MCP eşleştirme izinleri ayrıca yönetilir.
+- **Companion** — [0.8.0](https://github.com/webbrain-one/webbrain/releases/tag/systray-v0.8.0) tabanlı `0.8.0-murshid-os` oturum başında başlar. Murshid de `MURSHID_COMPANION` ile aynı kopyaya yöneltilir. Pembe simgeye sol tıklayınca ana menü, sağ tıklayınca hızlı işlemler açılır. Bir bot seçince ona ait Hermes Webapp açılır. Companion profil değişikliklerini izler ve dakikada bir ek kontrol yapar. Hemen kontrol etmek için **Yenile** seç. Murshid’in sekme okuma ve MCP eşleştirme izinleri ayrıca yönetilir.
 - **Canlı sistem** — Debian 13 tabanı salt okunur SquashFS kullanır. Yazılar RAM üzerinde OverlayFS katmanına gider. ISO’nun uyumluluk modu Debian live-boot kullanır. Kalıcı katman, takas ve hazırda bekletme hedeflenmez. [Derleme ve sınama](BUILD.md) adımları aynı dizindedir.
 
 ## Sınırlar

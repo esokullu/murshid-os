@@ -1,0 +1,218 @@
+#!/usr/bin/python3
+"""Waybar primary-click menu. Companion owns the actions and their IDs."""
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+
+import gi
+
+gi.require_version("Gtk", "3.0")
+gi.require_version("Gdk", "3.0")
+gi.require_version("GtkLayerShell", "0.1")
+from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer, Pango
+
+
+def create_agent(turkish):
+    def tr(en, tr):
+        return tr if turkish else en
+
+    dialog = Gtk.Dialog(title=tr("Create Hermes agent", "Hermes botu oluştur"))
+    dialog.set_border_width(16)
+    dialog.set_resizable(False)
+    dialog.set_default_size(380, -1)
+    dialog.add_button(tr("Cancel", "İptal"), Gtk.ResponseType.CANCEL)
+    create = dialog.add_button(tr("Create", "Oluştur"), Gtk.ResponseType.OK)
+    dialog.set_default_response(Gtk.ResponseType.OK)
+    create.set_sensitive(False)
+    box = dialog.get_content_area()
+    box.set_spacing(12)
+    entry = Gtk.Entry(placeholder_text=tr("Agent name", "Bot adı"), activates_default=True)
+    hint = Gtk.Label(label=tr("Start with a lowercase letter or number. You can also use - and _.",
+                              "Küçük harf veya rakamla başla. - ve _ kullanabilirsin."), xalign=0)
+    hint.set_line_wrap(True)
+    hint.set_max_width_chars(44)
+    box.add(entry)
+    box.add(hint)
+    box.add(Gtk.Label(label=tr("Uses your existing Hermes sign-in.", "Mevcut Hermes oturumunu kullanır."), xalign=0))
+
+    def validate(field):
+        name = field.get_text()
+        create.set_sensitive(bool(re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", name))
+                             and name not in ("default", "murshid-computer"))
+
+    def finished(ok):
+        if ok:
+            dialog.response(Gtk.ResponseType.APPLY)
+        else:
+            hint.set_text(tr("Could not create this agent. Try a different name.",
+                             "Bot oluşturulamadı. Başka bir ad dene."))
+            dialog.set_deletable(True)
+            dialog.set_sensitive(True)
+            entry.grab_focus()
+
+    def run(name):
+        try:
+            subprocess.run(["/usr/local/bin/hermes", "profile", "create", name, "--no-alias"],
+                           stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=90, check=True)
+        except (OSError, subprocess.SubprocessError):
+            GLib.idle_add(finished, False)
+        else:
+            GLib.idle_add(finished, True)
+
+    entry.connect("changed", validate)
+    dialog.show_all()
+    entry.grab_focus()
+    while True:
+        response = dialog.run()
+        if response != Gtk.ResponseType.OK:
+            dialog.destroy()
+            return 0 if response == Gtk.ResponseType.APPLY else 1
+        dialog.set_deletable(False)
+        dialog.set_sensitive(False)
+        hint.set_text(tr("Creating agent…", "Bot oluşturuluyor…"))
+        threading.Thread(target=run, args=(entry.get_text(),)).start()
+
+
+CSS = b"""
+#companion { background-color: transparent; }
+#dropdown { background: #22222e; border: 1px solid #514c63; border-radius: 14px; padding: 7px; }
+#dropdown label { color: #f4f2fc; font-size: 14px; }
+#dropdown button { background: transparent; border: 0; box-shadow: none; border-radius: 8px;
+                   padding: 6px 10px; min-height: 24px; }
+#dropdown button:hover, #dropdown button:focus { background: #413b54; }
+#dropdown separator { background: #444050; margin: 5px 10px; }
+#dropdown .heading { font-weight: bold; }
+#dropdown .detail { font-size: 12px; color: #c0bbce; }
+#dropdown .active { color: #78deb5; }
+#dropdown .arrow { color: #ddbafa; font-size: 18px; }
+"""
+
+
+class Dropdown:
+    def __init__(self):
+        win = self.win = Gtk.Window(name="companion")
+        win.set_visual(win.get_screen().get_rgba_visual())
+        Layer.init_for_window(win)
+        Layer.set_layer(win, Layer.Layer.OVERLAY)
+        Layer.set_exclusive_zone(win, -1)
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.EXCLUSIVE)
+        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(win, edge, True)
+        css = Gtk.CssProvider()
+        css.load_from_data(CSS)
+        Gtk.StyleContext.add_provider_for_screen(win.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+        self.scroll = Gtk.ScrolledWindow(name="dropdown", valign=Gtk.Align.START, halign=Gtk.Align.END,
+                                         margin_top=40, margin_end=74, width_request=336)
+        self.scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+        self.scroll.set_propagate_natural_height(True)
+        self.scroll.set_max_content_height(480)
+        win.add(self.scroll)
+        self.box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        self.scroll.add(self.box)
+        win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        win.connect("button-press-event", self.outside)
+        win.connect("key-press-event", self.key)
+        win.connect("destroy", Gtk.main_quit)
+        self.group = None
+        self.buffer = b""
+        GLib.io_add_watch(sys.stdin.fileno(), GLib.IO_IN | GLib.IO_HUP | GLib.IO_ERR, self.update)
+
+    def outside(self, win, event):
+        x, y = self.scroll.translate_coordinates(win, 0, 0)
+        if not (x <= event.x_root < x + self.scroll.get_allocated_width()
+                and y <= event.y_root < y + self.scroll.get_allocated_height()):
+            Gtk.main_quit()
+
+    def key(self, win, event):
+        if event.keyval == Gdk.KEY_Escape:
+            Gtk.main_quit()
+        elif event.keyval in (Gdk.KEY_Left, Gdk.KEY_BackSpace) and self.group is not None:
+            self.render(None)
+        else:
+            return False
+        return True
+
+    def update(self, stream, condition):
+        # TextIO.readline can read ahead, hiding a second update from GLib.
+        # Only the latest complete snapshot matters. Keep any partial line.
+        chunk = os.read(stream, 65536)
+        if not chunk:
+            Gtk.main_quit()
+            return False
+        self.buffer += chunk
+        if b"\n" in self.buffer:
+            lines, self.buffer = self.buffer.rsplit(b"\n", 1)
+            self.rows = json.loads(lines.rsplit(b"\n", 1)[-1])
+            self.render(self.group)
+            self.win.show_all()
+        return True
+
+    def choose(self, button, action):
+        print(action, flush=True)
+        Gtk.main_quit()
+
+    def button(self, title, detail="", active=False, heading=False, arrow=False):
+        button = Gtk.Button()
+        line = Gtk.Box(spacing=9)
+        button.add(line)
+        if detail:
+            dot = Gtk.Label(label="●" if active else "○")
+            dot.get_style_context().add_class("active" if active else "detail")
+            line.add(dot)
+        label = Gtk.Label(label=title, xalign=0, ellipsize=Pango.EllipsizeMode.END, max_width_chars=36)
+        if heading:
+            label.get_style_context().add_class("heading")
+        line.pack_start(label, True, True, 0)
+        if detail or arrow:
+            suffix = Gtk.Label(label="›" if arrow else detail)
+            suffix.get_style_context().add_class("arrow" if arrow else "detail")
+            line.pack_end(suffix, False, False, 0)
+        self.box.add(button)
+        return button
+
+    def render(self, group=None):
+        for child in self.box.get_children():
+            child.destroy()
+        self.group = None
+        rows = self.rows
+        if group is not None:
+            for row in rows:
+                if row.get("Children") and row["Title"].split(" (")[0] == group:
+                    self.group = group
+                    back = self.button("‹   " + row["Title"], heading=True)
+                    back.connect("clicked", lambda _: self.render())
+                    rows = row["Children"]
+                    break
+        for index, row in enumerate(rows):
+            title = row["Title"]
+            if not title:
+                self.box.add(Gtk.Separator())
+                continue
+            heading = self.group is None and index == 0
+            button = self.button(title, row["Detail"], row["Active"], heading, bool(row.get("Children")))
+            if row["Tip"]:
+                button.set_tooltip_text(row["Tip"])
+            if row.get("Children"):
+                button.connect("clicked", lambda _, key: self.render(key), title.split(" (")[0])
+            elif row["Action"] and not row["Disabled"]:
+                button.connect("clicked", self.choose, row["Action"])
+            else:
+                button.set_sensitive(False)
+                if not heading:
+                    for widget in button.get_child().get_children():
+                        widget.get_style_context().add_class("detail")
+        self.box.show_all()
+        self.scroll.get_vadjustment().set_value(0)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:2] == ["--create"]:
+        sys.exit(create_agent(sys.argv[2:] == ["tr"]))
+    if not Layer.is_supported():
+        sys.exit(1)
+    Dropdown()
+    Gtk.main()

@@ -46,12 +46,13 @@ Installation copies the clean image. Live tabs, subscriptions and downloaded fil
 | Action | Control |
 | --- | --- |
 | Open Hermes | **Hermes** on the top bar or Alt+H |
-| Switch profiles | Right-click the pink Companion icon and choose a profile under **Hermes agents** |
+| Switch profiles | Left-click the pink Companion icon and choose a profile under **Hermes agents** |
+| Create a profile | **Hermes agents → Create agent** uses the current Hermes sign-in |
 | Open Welcome in a new tab | Click **Murshid OS** in the upper left |
 | Show the desktop without opening a tab | Right-click **Murshid OS** or press Ctrl+Alt+B |
 | Restore a minimized terminal | Click its window icon next to the terminal launcher on the top bar |
 | Return to a hidden window | Alt+Tab |
-| Check subscription quotas | Right-click the pink **WebBrain Companion** icon on the top bar |
+| Check subscription quotas | Left-click the pink **WebBrain Companion** icon and choose **Subscriptions** |
 | Connect a Compass plan | **WebBrain Compass → Sign in with email** in the Companion menu |
 | Start Pi in a terminal | Press Alt+T, change to your project directory and run `pi` |
 | Open Pi Web | **Pi Web** next to Hermes or Alt+P |
@@ -82,9 +83,9 @@ A full shutdown clears the live profile and local permissions. **Your subscripti
 To check your build, look for **Ready · 0.26.1** under **Developer IDE** in [Companion settings](docs/tests/pi-default-arm64.png). The test bundle labeled **Murshid OS ARM64 Fast - Pi Ready** includes both tools. Rebuilding an ISO leaves existing UTM bundles unchanged.
 
 - **Terminal.** Run `pi` or `pi-web` from your project directory. In a fresh session both commands use Companion’s Pi profile. The terminal respects an existing `~/.pi/agent` directory or an explicit `PI_CODING_AGENT_DIR`.
-- **Pi Web.** Right-click the pink icon and select **Developer IDE**. Pi Web opens in a new Murshid tab.
+- **Pi Web.** Left-click the pink icon and select **Pi Web**. Pi Web opens in a new Murshid tab.
 - **Model selection.** Companion keeps the model list up to date even while Pi Web is closed. A fresh profile defaults to **WebBrain Companion → WebBrain Compass Light** when available. If you pick another model, Pi remembers it when you reopen the app.
-- **Stopping the server.** Choose **Stop Developer IDE** from the Companion menu. If you started the server in a terminal, press Ctrl+C there.
+- **Stopping the server.** Choose **Stop Pi Web** from the Companion menu. If you started the server in a terminal, press Ctrl+C there.
 
 **Light on the Free plan** requires an explicit grant from WebBrain Cloud for Murshid OS. The current Cloud service rejects free Companion requests. When the service grants access, only Light turns on automatically. Local apps share the WebBrain extension’s weekly quota. You can turn off **Allow Pi and other local apps to use Compass Light**. Companion stops serving Compass to local apps while network sharing is enabled.
 
@@ -105,7 +106,7 @@ The build applies the [Linux desktop patch](browser/murshid-os.patch) only to th
 - **Desktop.** labwc manages floating windows on Wayland. The desktop includes Waybar, foot, NetworkManager and PipeWire. The live session signs in as `murshid-os`. On x64 this account can run only the fixed installer command with sudo. The [startup script](overlay/etc/xdg/labwc/autostart) selects the classic tab layout on first launch. You can change it in Murshid settings.
 - **Browser.** Both architectures run the [Murshid 0.3.0 source preview](https://github.com/webbrain-one/webbrain/tree/c8f03308fea884ed504f506f99648105d81eb07b/apps/murshid) with WebBrain 58.4.0 and Blood. The fez on the system bar brings the desktop forward. Horizontal tabs start at the left edge of the browser. Both virtual machines use software rendering. The browser sandbox and Bubblewrap for Blood stay enabled.
 - **Agent.** The ISO includes [Hermes 1.1.2](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.2), its Python environment and the prebuilt Webapp. The [launcher](overlay/usr/local/bin/murshid-os-start) starts the personal profile on loopback port 9120 or the separate `murshid-computer` profile on 9121. The latter uses Companion’s OpenAI-compatible local endpoint without copying subscription credentials.
-- **Companion.** The OS starts `0.8.0-murshid-os`, based on [Companion 0.8.0](https://github.com/webbrain-one/webbrain/releases/tag/systray-v0.8.0), at login. `MURSHID_COMPANION` points Murshid to that same executable. The OS-specific Hermes menu lists profiles through the Hermes CLI. Selecting a profile opens the Webapp. Murshid manages tab-reading and MCP pairing permissions separately.
+- **Companion.** The OS starts `0.8.0-murshid-os`, based on [Companion 0.8.0](https://github.com/webbrain-one/webbrain/releases/tag/systray-v0.8.0), at login. `MURSHID_COMPANION` points Murshid to that same executable. Left-click the pink icon for the dropdown and right-click for quick actions. Select a profile to open its Hermes Webapp. Companion watches for profile changes and checks again once a minute. Choose **Refresh** to check immediately. Murshid manages tab-reading and MCP pairing permissions separately.
 - **Live system.** Debian 13 boots from read-only SquashFS. OverlayFS stores writes in RAM. Compatibility mode uses Debian live-boot. The design uses no persistent overlay, swap or hibernation. See the [build and test guide](BUILD.md) for details.
 
 ## Limits

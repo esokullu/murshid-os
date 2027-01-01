@@ -18,6 +18,8 @@ if [ "$ARCH" = amd64 ]; then
     chmod 440 rootfs/etc/sudoers.d/murshid-installer
 fi
 test -x rootfs/usr/local/bin/murshid-os-start
+test -x rootfs/usr/local/lib/murshid-os/companion-menu
+test -f rootfs/usr/lib/*-linux-gnu/girepository-1.0/GtkLayerShell-0.1.typelib
 test -s rootfs/usr/share/icons/hicolor/512x512/apps/murshid.png
 test -x rootfs/usr/local/bin/pi
 test -x rootfs/usr/local/bin/pi-web

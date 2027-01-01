@@ -20,8 +20,10 @@ git apply --directory="$src" companion/compass-connect.patch
 git apply --directory="$src" companion/pi-light.patch
 git apply --directory="$src" companion/welcome.patch
 git apply --directory="$src" companion/first-link.patch
+git apply --directory="$src" companion/linux-tray.patch
 if [ "${TEST_COMPANION:-0}" = 1 ]; then
     (cd "$src" && CGO_ENABLED=0 go test ./...)
+    python3 scripts/test-companion-menu.py
     node scripts/test-compass.cjs "$src/internal/panel/assets"
 fi
 out="$PWD/.work/cache/webbrain-companion-$arch"
