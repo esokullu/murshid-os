@@ -1,0 +1,7 @@
+#!/bin/sh
+set -eu
+if [ ! -x /usr/bin/calamares ] || [ ! -f /run/live/medium/live/filesystem.squashfs ]; then
+    echo 'Start from the Murshid OS x64 live USB to install.' >&2
+    exit 1
+fi
+exec sudo -n /usr/local/lib/murshid-os/installer

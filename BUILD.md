@@ -1,4 +1,4 @@
-# Murshid OS 0.1 derleme ve sınama
+# Murshid OS 0.2.2 derleme ve sınama
 
 ## Yerel çıktılar ve isteğe bağlı test makineleri
 
@@ -6,10 +6,10 @@
 | --- | --- |
 | `output/Murshid OS ARM64 Fast.utm` | Apple Silicon’da çekirdek ve küçük bir initramfs ile doğrudan açılış. Tek salt okunur VirtIO aygıtında SquashFS. |
 | `output/Murshid OS ARM64.utm` | İsteğe bağlı ARM64 UEFI test makinesi. VirtIO SCSI optik sürücü. |
-| `output/murshid-os-0.1-arm64.iso` | Debian 13 arm64, GRUB ve UEFI için `BOOTAA64.EFI`. |
+| `output/murshid-os-0.2.2-arm64.iso` | Debian 13 arm64, GRUB ve UEFI için `BOOTAA64.EFI`. |
 | `output/SHA256SUMS-arm64`, `output/packages-arm64.tsv` | ARM64 kalıbının özeti ve Debian paket listesi. |
 | `output/Murshid OS.utm` | İsteğe bağlı x64 BIOS test makinesi. IDE optik sürücü. |
-| `output/murshid-os-0.1-amd64.iso` | Debian 13 amd64, GRUB, Linux 6.12, Fast USB ve Debian live-boot uyumluluk yolu. |
+| `output/murshid-os-0.2.2-amd64.iso` | Debian 13 amd64, GRUB, Linux 6.12, Fast USB ve Debian live-boot uyumluluk yolu. |
 | `output/SHA256SUMS` | ISO için SHA-256 özeti. |
 | `output/packages-amd64.tsv` | Debian paketleri ve sürümleri. Hermes ve Companion ayrı eklenir. |
 
@@ -26,7 +26,15 @@ Makinelerin her birinde 4 sanal çekirdek, VirtIO ekran, yazılımsal çizim ve 
 - **x64 USB** için [GRUB menüsü](iso/boot/grub/grub.cfg) bir saniye sonra küçük [USB initramfs](scripts/usb-initrd) dosyasını yükler. [USB başlangıç betiği](usb/init) USB veri yolundaki diskleri tarar. ISO9660 ortamındaki kalıp kimliğini kontrol edip sıkıştırılmış dosya sistemini salt okunur bağlar. Kalıp kimliği farklı bir sürümün yanlışlıkla seçilmesini önler. İmza doğrulaması yapmaz. Uyumlu olmayan donanım için GRUB’da **Live session (Compatibility mode)** ve **Diagnostic boot** seçenekleri bulunur. **Debug session** girişleri masaüstünün hatalarını ekrana yazar ve oturum kapanınca kabuk açar. Günlük `$XDG_RUNTIME_DIR/murshid-os-desktop.log` dosyasındadır.
 
 **x64 donanım desteği** için [ek paketler](packages-amd64.list) Debian main ve non-free-firmware depolarından kurulur. Intel, AMD, NVIDIA (nouveau), Wi-Fi, Ethernet, Bluetooth ve ses için firmware kalıpta bulunur. Destek çekirdek ve aygıt modeline bağlıdır. DRM kartı 10 saniye içinde oluşmazsa sistem tanılama oturumuna geçer. `lspci -nnk` ve `lsusb` çevrimdışı kullanılabilir. Paket listesi değişince tam derleme gerekir. `scripts/repack-iso` yalnızca mevcut kalıbın paketlerini kullanır.
-- Her iki yolda da RAM üzerinde OverlayFS kullanılır. [Hermes servisi](overlay/etc/systemd/system/murshid-os-prepare.service) masaüstüyle paralel çalışır. Oturuma özel karşılama sayfası Hermes’in tek kullanımlık bağlantısını alır. İlk sekme otomatik olarak yerel Webapp’e geçer. UTM kayıtlı durumdan devam etmez.
+- Her iki canlı açılışta da RAM üzerinde OverlayFS kullanılır. [Karşılama servisi](overlay/usr/local/bin/murshid-os-start) kullanıcı oturumunda yerel bir port açar. Hermes yalnızca kullanıcı istediğinde başlar. Çevrimdışı kontroller için PyYAML ile `python3 scripts/test-welcome.py` ve Playwright ile `node scripts/test-welcome.cjs` çalıştır.
+
+## Karşılama ve kalıcı kurulum
+
+Dil listesi Debian’ın `/usr/share/i18n/SUPPORTED` dosyasındaki UTF-8 satırlarından alınır. [Karşılama çevirileri](overlay/usr/share/murshid-os/messages.json) 30 dilde 31 metin kümesi içerir. Çince için Tayvan ve Hong Kong geleneksel yazıyı kullanır. Çevirisi olmayan seçenekler İngilizce gösterilir. Seçilen yerel ayar `localedef` ile kullanıcı dizininde hazırlanır. Klavye düzenleri sistemin XKB listesinden gelir. Seçilen düzeni [klavye betiği](overlay/usr/local/bin/murshid-os-keyboard) labwc üzerinden uygular.
+
+[Companion yaması](companion/welcome.patch) yerel model, abonelik ve Compass ekranlarını doğrudan açar. [Karşılama sayfası](overlay/usr/share/murshid-os/app.js) Companion erişim anahtarını almaz. Hermes kişisel profili ile bilgisayarın `murshid-computer` profili ayrıdır. Bilgisayar profili yalnızca Companion’ın sunduğu modellerden birini seçebilir.
+
+x64 canlı kalıbında `murshid-os-install`, [Calamares yapılandırmasını](overlay/etc/calamares/settings.conf) başlatır. Kurulumu sınamak için yalnızca silinebilen boş bir sanal diski ve salt okunur ISO’yu bağla. Kurulum kaynağının hedef diskler arasında görünmediğini kontrol et. Kurulumdan sonra ISO’yu ayır, seçtiğin hesapla giriş yap ve `murshid-os-check` çalıştır. Kök bölüm ext4 olmalı. Canlı hesabın otomatik girişi ve kurulum için verilen sudo izni kalkmış olmalı. ARM64 canlı kalıbında diske kurulum yok.
 
 ## Klavye odağı
 
@@ -38,7 +46,7 @@ labwc önce normal çalışma alanında odak alabilen üst pencereyi arar. Bu ar
 
 ## Masaüstü için tarayıcı uyarlaması
 
-[refresh-image](scripts/refresh-image) iki mimaride de Murshid 0.3.0 önizlemesini ve WebBrain 58.4.0 uzantısını [sabitlenmiş Git sürümünden](browser/webbrain-revision) alır. [desktop-asar.cjs](scripts/desktop-asar.cjs) yayımlanmış 0.2.1 Linux arşivinin SHA-256 özetini, Electron sürümünü ve uygulama bağımlılıklarının uyumunu doğrular. Bağımlılıkları korur, uygulamayı ve simgeleri kaynak koddan yeniler, [masaüstü yamasını](browser/murshid-os.patch) uygular ve JavaScript dosyalarını denetler. Debian paket listesi taban paketin sürümünü, tarayıcının Hakkında ekranı çalışan uygulamanın sürümünü gösterir.
+[refresh-image](scripts/refresh-image) iki mimaride de Murshid 0.3.0 önizlemesini ve WebBrain 58.4.0 uzantısını [sabitlenmiş Git sürümünden](browser/webbrain-revision) alır. [desktop-asar.cjs](scripts/desktop-asar.cjs) yayımlanmış 0.2.1 Linux arşivinin SHA-256 özetini, Electron sürümünü ve uygulama bağımlılıklarının uyumunu doğrular. Bağımlılıkları korur, uygulamayı ve simgeleri kaynak koddan yeniler, [masaüstü](browser/murshid-os.patch) ve [ağ ayarları](browser/network-settings.patch) yamalarını uygular ve JavaScript dosyalarını denetler. Debian paket listesi taban paketin sürümünü, tarayıcının Hakkında ekranı çalışan uygulamanın sürümünü gösterir.
 
 WebBrain uzantısı `app.asar` dışında yer alır. Paketleyici her çalıştığında uzantının tamamını aynı kaynaktan yeniler. Böylece kurulum panelindeki kaydırma düzeltmesi ve tarayıcının Easel notları için gereken `murshid-notes.html` birlikte gelir.
 
@@ -48,23 +56,23 @@ Kısa ekranlarda denemek için WebBrain panelini açıp **Choose a model** adım
 
 Bir kalıp hazırladıktan sonra `node scripts/test-windows.cjs arm64` veya `node scripts/test-windows.cjs amd64` ile pencereleri özgün sürümle karşılaştırabilirsin. İki kalıp da varsa mimari belirtmeden çalıştırabilirsin.
 
-Linux’ta `--murshid-os` ile açılan varsayılan profilin ilk normal penceresi **Murshid OS** başlığını alır. [labwc](overlay/etc/xdg/labwc/rc.xml) yalnızca bu pencereyi çalışma alanına büyütür ve aşağıda tutar. Waybar, oturum başlığı ve görev çubuğu bu pencereden bağımsızdır. [Logo eylemi](overlay/usr/local/bin/murshid-os-focus) masaüstünü etkinleştirir ve diğer pencereleri küçültür. [Denetleyici](overlay/usr/local/bin/murshid-os-desktop) tek örnek kilidi kullanır ve tarayıcı sonlanırsa artan bekleme süresiyle yeniden dener. Diğer profiller ve ek pencereler kendi kapatma düğmelerini korur. Tarayıcı içinde kota düğmesi OS modunda gizlenir.
+Linux’ta `--murshid-os` ile açılan varsayılan profilin ilk normal penceresi **Murshid OS** başlığını alır. [labwc](overlay/etc/xdg/labwc/rc.xml) yalnızca bu pencereyi çalışma alanına büyütür ve aşağıda tutar. Waybar, oturum başlığı ve görev çubuğu bu pencereden bağımsızdır. Logoya sol tık [karşılama sayfasını](overlay/usr/local/bin/murshid-os-start) yeni sekmede açar. Sağ tık ve Ctrl+Alt+B [masaüstünü gösterir](overlay/usr/local/bin/murshid-os-focus). Her iki durumda da diğer pencereler küçülür. [Waybar](overlay/etc/xdg/waybar/config.jsonc) bu pencerelerin her biri için ayrı bir düğme gösterir. [Denetleyici](overlay/usr/local/bin/murshid-os-desktop) tek örnek kilidi kullanır ve tarayıcı sonlanırsa artan bekleme süresiyle yeniden dener. Diğer profiller ve ek pencereler kendi kapatma düğmelerini korur. Tarayıcı içinde kota düğmesi OS modunda gizlenir.
 
 ## Baştan derleme
 
 Mac üzerinde Docker Desktop, git, curl, shasum, Go 1.26 araç zinciri, Node.js, Python 3 ve uv kullanılır. Docker hedef mimaride Linux konteyneri çalıştırabilmeli. Debian paketleri ve sabitlenmiş araçlar ilk derlemede indirilir.
 
-WebBrain deposu varsayılan olarak kardeş `../webbrain2` dizininde aranır. Başka bir kopya için `WEBBRAIN_DIR` verilebilir. [build-companion](scripts/build-companion) betiği [Companion 0.8.0 kaynaklarını](https://github.com/webbrain-one/webbrain/commit/470b72274e1bf7d768c97047ddb821589a97a8a3) geçici dizine çıkarır. Sırayla [Hermes menüsü](companion/hermes-tray.patch), [Compass planı bağlama](companion/compass-connect.patch) ve [Pi için Compass Light](companion/pi-light.patch) yamalarını uygular. `0.8.0-murshid-os` sürüm eki bağımsız uygulamanın otomatik güncelleyicisini devre dışı tutar. Node.js, `@electron/asar` modülünü `apps/murshid` dizininden veya bu projenin bağımlılıklarından çözebilmeli.
+WebBrain deposu varsayılan olarak kardeş `../webbrain2` dizininde aranır. Başka bir kopya için `WEBBRAIN_DIR` verilebilir. [build-companion](scripts/build-companion) betiği [Companion 0.8.0 kaynaklarını](https://github.com/webbrain-one/webbrain/commit/470b72274e1bf7d768c97047ddb821589a97a8a3) geçici dizine çıkarır. Sırayla [Hermes menüsü](companion/hermes-tray.patch), [Compass planı bağlama](companion/compass-connect.patch), [Pi için Compass Light](companion/pi-light.patch), [karşılama](companion/welcome.patch) ve [ilk bağlantı](companion/first-link.patch) yamalarını uygular. `0.8.0-murshid-os` sürüm eki bağımsız uygulamanın otomatik güncelleyicisini devre dışı tutar. Node.js, `@electron/asar` modülünü `apps/murshid` dizininden veya bu projenin bağımlılıklarından çözebilmeli.
 
 `TEST_COMPANION=1 ARCH=arm64 scripts/build-companion` komutu Go testlerini ve [çevrimdışı panel testini](scripts/test-compass.cjs) çalıştırır. Panel testi için bu projede veya `WEBBRAIN_DIR` altında Playwright ve onun Chromium tarayıcısı kurulu olmalı. Türkçe ve İngilizce panellerde hesap bağlantısı, iptal, plan değişimi ve Light ile ücretli planların ayrı paylaşım izinleri örnek verilerle sınanır. Komuta `WB_TEST_PIWEB_TOOLS=1` eklenirse test Pi Web’i indirip geçici profilde gerçek bir araç çağrısı çalıştırır. Model yanıtını yerel test sunucusu üretir.
 
 ### Murshid OS ile bağımsız Companion arasındaki ayrım
 
-`--murshid-os` Murshid tarayıcısının masaüstü davranışını seçer. Companion tarafında ayrım derleme sırasında yapılır. OS betiği yukarıdaki üç yamayı geçici kaynak kopyasına uygular. Bağımsız Companion bu yamaları içermez.
+`--murshid-os` Murshid tarayıcısının masaüstü davranışını seçer. Companion tarafında ayrım derleme sırasında yapılır. OS betiği yukarıdaki yamaları geçici kaynak kopyasına uygular. Bağımsız Companion bu yamaları içermez.
 
 Pi kurulumu [imaj hazırlanırken](scripts/install-pi) yapılır. [Sabitlenmiş npm bağımlılıkları](pi/package-lock.json) ile Pi 1.12.0 ve Pi Web 0.26.1 aynı `node_modules` dizinini kullanır. Paketleyici kendi işlemcisinde `npm ci --ignore-scripts` çalıştırır ve hedef Linux mimarisine uygun modülleri seçer. Node.js 24.24.0 arşivinin SHA-256 özeti ve Pi Web başlatıcısı Companion’ın beklediği değerlerle karşılaştırılır. Özel Node.js yalnızca Pi komutlarının ve onların başlattığı süreçlerin arama yoluna eklenir. Debian paketleri `ripgrep` ve `fd-find` dosya aramaları için kurulur.
 
-[Oturum başlangıcında](overlay/etc/xdg/labwc/autostart) Companion’ın `runtimes/developer-ide` dizini `/opt/murshid-os/developer-ide` dizinine bağlanır. Ayar dosyası yoksa yalnızca `developer_ide` etkinleştirilir. Companion her açılışta kendi anahtarlarını üretir. Pi Web hazır bekler ve kullanıcı **Developer IDE** seçtiğinde çalışır. Bu yöntem bağımsız Companion’ın ilk kurulum davranışını korur.
+[Oturum başlangıcında](overlay/etc/xdg/labwc/autostart) Companion’ın `runtimes/developer-ide` dizini `/opt/murshid-os/developer-ide` dizinine bağlanır. Ayar dosyası yoksa `developer_ide` ve `serve_compass_on_first_link` etkinleştirilir. Companion her açılışta kendi anahtarlarını üretir. Pi Web hazır bekler ve kullanıcı üst çubuktan **Pi Web** veya Companion menüsünden **Developer IDE** seçtiğinde çalışır. Bu yöntem bağımsız Companion’ın ilk kurulum davranışını korur.
 
 [Terminal başlatıcısı](overlay/usr/local/bin/pi) yeni oturumda `pi` ve `pi-web` için Companion’ın `~/.local/share/webbrain-companion/developer-ide/agent` profilini seçer. Kişisel `~/.pi/agent` dizini, `PI_CODING_AGENT_DIR` ve `--agent-dir` seçimleri önceliklidir. Companion, Pi Web kapalıyken de yerel model listesini eşitler. Light varsa ve kayıtlı bir seçim yoksa `webbrain-companion/compass` varsayılan olur. [Çevrimdışı Pi testi](scripts/test-pi.py) geçici profillerde gerçek terminal istemcisinin seçtiği modeli denetler.
 
@@ -72,7 +80,7 @@ Pi kurulumu [imaj hazırlanırken](scripts/install-pi) yapılır. [Sabitlenmiş 
 
 OS sürümü `/usage` ve sohbet isteklerinde aynı cihaz kimliğini, `X-WebBrain-Client: companion` ve `X-WebBrain-Platform: murshid-os` başlıklarını gönderir. Platform başlığı istemcinin beyanıdır. İzni ve kota sınırını Cloud denetler. Ücretsiz oturumda yalnızca Murshid’in paylaştığı canlı cihaz kimliği için `/usage` yanıtında `tier: "free"` ve `companion_light_allowed: true` birlikte gelirse Light otomatik açılır. Bu izin mevcut Cloud sürümünde yoktur. Sunucunun ayrıca bu oturumun `webbrain-cloud 1.0` isteklerini aynı haftalık kotadan karşılaması gerekir.
 
-Light açıkken yerel proxy sadece `compass` modelini yayımlar ve Max dahil diğer model isteklerini iletmeden reddeder. Paylaşım kapatılırsa, cihaz değişirse, ağ erişimi açılırsa veya izin yenilenemezse Light durur. `paid` ve `plus` için ayrı paylaşım izni gerekir. Bu izin kullanıcının seçimine kadar kapalıdır.
+Light açıkken yerel proxy sadece `compass` modelini yayımlar ve Max dahil diğer model isteklerini iletmeden reddeder. Paylaşım kapatılırsa, cihaz değişirse, ağ erişimi açılırsa veya izin yenilenemezse Light durur. `paid` ve `plus` için ayrı paylaşım izni gerekir. Yeni OS profilinde ilk cihaz bağlantısı bu izni açar. Kullanıcı kapatırsa aynı cihazın yeniden bağlanması izni açmaz. Cihaz değişince izin sıfırlanır. Ücretli plan doğrulanmadan veya ağ erişimi açıkken ücretli modeller sunulmaz.
 
 ### Derleme komutları
 
@@ -106,7 +114,7 @@ python3.11 scripts/make-utm.py
 
 [build.sh](build.sh) Murshid ve uv indirmelerinin özetini, Hermes sürümünün Git kimliğini kontrol eder. Derlemede özel kullanıcı dizinleri bağlanmaz. Hermes’in Webapp paketi ayrı bir geçici kullanıcı dizininde hazırlanır. Kaynak ağacından yalnızca Git arşivi ve derlenmiş Webapp aktarılır. Linux bağımlılıkları hedef platformda kurulur. [export-root](scripts/export-root) derleme günlüklerini, önbellekleri, geçici dosyaları ve makine kimliğini ayıklar. Kalıp [overlay](overlay) ve [iso](iso) dizinleriyle tamamlanır. Debian depoları zamanla güncellendiği ve dosya tarihleri değiştiği için iki derlemenin özeti değişebilir.
 
-`TEST_LIVE=1` isteğe bağlıdır. [test-live.py](scripts/test-live.py) aynı ISO’yu iki kez, ağ kartı ve yazılabilir disk olmadan geçici QEMU makinelerinde açar. Webapp’in tek sekmede yerel adrese ulaşmasını, servisleri ve RAM katmanını kontrol eder. İlk oturumda kullanıcı, Murshid, Companion ve Hermes dizinlerine dört küçük işaret yazar. Gücü kapatıp tekrar açınca bu dosyaların bulunmadığını sınar. Bu sınama kullanıcının UTM makinesine erişmez. Ayrıca Terminal’i açar, logo komutunu çalıştırır ve masaüstünün küçültme sonrasında geri geldiğini doğrular.
+`TEST_LIVE=1` isteğe bağlıdır. [test-live.py](scripts/test-live.py) aynı ISO’yu iki kez, ağ kartı ve yazılabilir disk olmadan geçici QEMU makinelerinde açar. Tek karşılama sekmesini, kapalı Hermes portlarını, klavye geçişini, servisleri ve RAM katmanını kontrol eder. İlk oturumda kullanıcı, Murshid, Companion ve Murshid OS dizinlerine dört küçük işaret yazar. Gücü kapatıp tekrar açınca bu dosyaların bulunmadığını sınar. Bu sınama kullanıcının UTM makinesine erişmez. Ayrıca Terminal’i açar, logoya tıklar, karşılama sayfasının yeni sekmede açıldığını doğrular ve üst çubuktan aynı Terminal sürecini geri getirip küçültür. Son olarak pencereyi kapatır ve masaüstünün küçültme sonrasında geri geldiğini doğrular.
 
 Aynı ISO’yu sanal USB olarak iki firmware ile test etmek için QEMU, SeaBIOS ve OVMF bulunan Linux paketleyicisinde şu komutu çalıştırabilirsin. [test-live.py](scripts/test-live.py) ve [test-pi.py](scripts/test-pi.py) dosyaları birlikte `/tmp` altında olmalı.
 
@@ -118,7 +126,7 @@ python3 /tmp/test-live.py /murshid-os.iso --usb both
 
 `KEEP_BUILD=1` ile konteynerleri koruyup bildirilen ARCH ve PACKER değerleriyle `scripts/refresh-image` çalıştırabilirsin. Bu komut Companion’ı yeniden derler. Tam derlemede `build.sh`, aynı adımı daha önce tamamladığından `--from-guest` ile hazır dosyayı kullanır. İki yolda da Murshid’in yedek kopyası ve `/usr/local/bin/webbrain-companion` aynı dosyaya bağlıdır. Silinen dosyalar, Linux paketleri veya Hermes sürümü değişince tam derleme gerekir. Normal derleme kendi konteynerlerini durdurup kaldırır.
 
-[make-utm.py](scripts/make-utm.py) yeni bir paket oluşturur. Mevcut VM’nin üstüne yazmaz. ISO’yu güncellemek için önce VM’yi tamamen kapat. Paket içindeki `Data/murshid-os-0.1-amd64.iso` dosyasını yeni kalıpla değiştir. Kaydedilmiş oturumu geri yüklemek eski durumu korur.
+[make-utm.py](scripts/make-utm.py) yeni bir paket oluşturur. Mevcut VM’nin üstüne yazmaz. ISO’yu güncellemek için önce VM’yi tamamen kapat. Paket içindeki `Data/murshid-os-0.2.2-amd64.iso` dosyasını yeni kalıpla değiştir. Kaydedilmiş oturumu geri yüklemek eski durumu korur.
 
 ## Çalışan sistemde kontrol
 
@@ -130,13 +138,35 @@ ARCH=arm64 scripts/check-utm
 ARCH=amd64 scripts/check-utm
 ```
 
-## Yerel testler
+## 0.2.2 masaüstü ve model seçimi
+
+`node scripts/test-network.cjs` iki mimarideki tarayıcı paketlerinde ağ kısayolunu denetler. Linux’ta `--murshid-os` ile çalışan tarayıcıda, etkin sekmenin bağlantı hatası sayfasından Waybar ile aynı ağ aracı açılır. Sertifika ve HTTPS uyarılarında bu seçenek bulunmaz.
+
+[x64 BIOS sanal USB denemesinde](docs/tests/taskbar-0.2.2-x64-bios.txt) logoya tıklanınca ilk sekme korundu ve karşılama sayfası ikinci sekmede açıldı. Üst çubuktan geri getirilen terminalin işlem kimliği değişmedi. Kapatma işlemi pencereyi ve süreci sonlandırdı. İlk bağlantıda yerel Compass izni açık, ağ erişimi kapalıydı. Waybar’daki Pi Web düğmesi uygulamayı yeni sekmede açtı. Bu denemede fiziksel USB kullanılmadı.
+
+`node scripts/test-welcome.cjs` örnek modellerle fare ve klavye seçimini, arka planda güncelleme sırasında odağın korunmasını, kullanılamayan model uyarısını ve dar ekranda sağdan sola uzun listeyi sınar. İlk iki dil İngilizce ve Basitleştirilmiş Çince olarak kontrol edilir.
+
+## 0.2.1 dil sınamaları
+
+[x64 UEFI denemesinde](docs/tests/welcome-0.2.1-x64-uefi.txt) Arapça yerleşim ve masaüstü denetimleri geçti. [Yerel ayar testini](scripts/test-locales.py) Debian derleme ortamında çalıştırabilirsin. ARM64 üzerinde 327 yerel ayarın her biri `localedef` ile oluşturuldu ve `locale charmap` çıktısı UTF-8 olarak doğrulandı. İki mimarideki yerel ayar listeleri aynı. [Tarayıcı testi](scripts/test-welcome.cjs) her çeviride anahtar bütünlüğünü, dil değişimini, metin yönünü, karşılama ve Hermes başlıklarını kontrol eder. Çeviriler anadili konuşurları tarafından gözden geçirilmedi.
+
+`python3 /tmp/test-live.py --usb uefi --welcome-only --debug-dir /tmp/i18n /murshid-os.iso` yerel ayarları ve Arapça seçildiğinde sağdan sola geçen karşılama sayfasını çevrimdışı denetler. Bu seçenek Pi Web ve oturum sıfırlama denemelerini atlar.
+
+## 0.2 önizlemesinin sınamaları
+
+[BIOS ile x64 sanal USB](docs/tests/welcome-x64-bios.txt) ve [UEFI ile ARM64 sanal optik disk](docs/tests/welcome-arm64.txt) çevrimdışı açıldı. Karşılama sekmesi, XKB düzen değişikliği, masaüstü odağı, Companion ve Pi Web sınandı. ARM64 denemesinde sanal makineye 2 GiB RAM ayrıldı.
+
+Ayrı bir x64 UEFI denemesinde Calamares ile boş 22 GiB sanal diske kurulum yapıldı. İlk adayda eksik olan slayt ayarı canlı oturumda düzeltildi. USB ayrıldıktan sonra yeni kullanıcıyla giriş, ext4 kök bölümü ve masaüstü doğrulandı. Son kalıba bu düzeltme, kurulu sistem için klavye başlangıç ayarı ve kurulum sonrası temizlik değişiklikleri eklendi. Gereksiz donanım saati adımı kaldırıldı. Son kalıpla tam disk kurulumu tekrarlanmadı.
+
+Model indirme ve hesap seçimleri çevrimdışı test verileriyle denendi. Gerçek model yanıtı, ödeme, fiziksel diske kurulum, çift işletim sistemi ve Secure Boot sınanmadı.
+
+## 0.1 sürümündeki testler
 
 ### Companion 0.8.0 ve Pi Web
 
 [Compass giriş ekranı](docs/tests/compass-arm64.png) Murshid OS’e özgüdür. [ARM64 Fast denemesinde](docs/tests/compass-arm64.txt) gerçek Compass portalının uzantıyla aynı kimlikte açıldığı, ücretsiz planın otomatik yenilendiği ve kontrolün durdurulabildiği doğrulandı. Aynı kalıpla tam kapatma sonrası yeni bir kimlik oluştu. Gerçek e-posta gönderilmedi, abonelik taşınmadı. Ücretli plana geçiş, kullanıcı izniyle yerel modellerin açılması ve plan kaybında kapanması test verisiyle sınandı.
 
-[x64 sanal USB sınamasında](docs/tests/compass-usb.txt) BIOS ve UEFI ile aynı kalıp çevrimdışı açıldı. Her iki açılışta da uzantının kimliği Companion’a ulaştı. Kullanıcı giriş yapmadan plan bağlama işlemi başlamadı ve Pi Web için paylaşım kapalı kaldı.
+Önceki sürümün [x64 sanal USB sınamasında](docs/tests/compass-usb.txt) BIOS ve UEFI ile aynı kalıp çevrimdışı açıldı. Her iki açılışta da uzantının kimliği Companion’a ulaştı. Kullanıcı giriş yapmadan plan bağlama işlemi başlamadı ve Pi Web için paylaşım kapalı kaldı.
 
 [ARM64 Fast çevrimdışı denemesinde](docs/tests/pi-default-arm64.txt) ağ kartı olmadan `pi` ve `pi-web` sürümleri doğrulandı. Pi Web hem Companion menüsünün kullandığı panel API’si hem de terminal komutuyla açıldı. Companion üzerinden durdurma ve internet olmadan yeniden etkinleştirme başarılı oldu. Tam kapatma sonrasında geçici profil işareti silindi. Her iki araç kurulu kaldı ve sunucu başlatılmadan [Pi Web hazır duruma geldi](docs/tests/pi-default-arm64.png).
 

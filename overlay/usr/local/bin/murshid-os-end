@@ -1,4 +1,7 @@
 #!/bin/sh
+if [ -e /etc/murshid-installed ]; then
+    exec foot -T 'Power' sh -c 'whiptail --defaultno --yesno "Shut down this computer?" 9 48 && systemctl poweroff'
+fi
 exec foot -T 'End live session' -W 78x17 sh -c '
   if whiptail --title "End live session" --defaultno --yes-button "Shut down" --no-button "Stay" --yesno "Shutting down clears your local tabs, files and Hermes chats. Data already sent to online services stays there." 11 62; then
     systemctl poweroff

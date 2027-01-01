@@ -1,0 +1,22 @@
+#!/bin/sh
+set -eu
+# Only accept the direct read-only ISO. Calamares filters ISO9660 devices
+# from its writable candidates with the same blkid identification.
+test "$#" = 0
+test "$(id -u)" = 0
+cd /
+medium=/run/live/medium
+device=$(findmnt -n -M "$medium" -t iso9660 -O ro -o SOURCE)
+test -b "$device"
+blkid "$device" | grep -qw iso9660
+test -f "$medium/live/filesystem.squashfs"
+test -s "$medium/live/vmlinuz"
+test ! -e /etc/murshid-installed
+exec 9>/run/murshid-install.lock
+flock -n 9 || exit 0
+install -d -m700 /run/murshid-installer
+test -S /run/user/1000/wayland-0
+exec env -i HOME=/root PATH=/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8 \
+    XDG_RUNTIME_DIR=/run/murshid-installer WAYLAND_DISPLAY=/run/user/1000/wayland-0 \
+    QT_QPA_PLATFORM=wayland QT_QUICK_BACKEND=software LIBGL_ALWAYS_SOFTWARE=1 \
+    /usr/bin/calamares

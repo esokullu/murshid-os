@@ -1,6 +1,17 @@
-if [ "$(id -un)" = murshid-os ] && [ "$(tty 2>/dev/null)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
+if { [ "$(id -un)" = murshid-os ] || { [ -e /etc/murshid-installed ] && [ "$(id -u)" -ge 1000 ]; }; } && [ "$(tty 2>/dev/null)" = /dev/tty1 ] && [ -z "$WAYLAND_DISPLAY" ]; then
     umask 077
-    export LANG=C.UTF-8 XDG_CURRENT_DESKTOP=labwc XDG_SESSION_TYPE=wayland
+    export LANG=${LANG:-C.UTF-8} XDG_CURRENT_DESKTOP=labwc XDG_SESSION_TYPE=wayland
+    if [ -r "$HOME/.config/murshid-os/locale" ]; then
+        locale_name=$(cat "$HOME/.config/murshid-os/locale")
+        locale_dir="$HOME/.config/murshid-os/locales"
+        if printf '%s\n' "$locale_name" | LC_ALL=C grep -Eq '^(C|[a-z]{2,3}(_[A-Z]{2})?)\.UTF-8(@[a-z]+)?$' &&
+                [ -f "$locale_dir/$locale_name/LC_IDENTIFICATION" ]; then
+            export LOCPATH="$locale_dir"
+            export LANG="$locale_name" LC_ALL="$locale_name" LANGUAGE="$(printf '%s' "$locale_name" | sed 's/[.]UTF-8//')"
+        fi
+        unset locale_name locale_dir
+    fi
+    export HERMES_SKIP_UPDATE_CHECK=1
     export XDG_SESSION_DESKTOP=labwc XDG_DATA_DIRS=/usr/local/share:/usr/share
     export PATH="/usr/local/bin:$PATH" BROWSER=/usr/local/bin/murshid-os-browser
     export HERMES_WEBAPP_DIST=/opt/hermes/apps/desktop/dist-webapp
@@ -9,7 +20,7 @@ if [ "$(id -un)" = murshid-os ] && [ "$(tty 2>/dev/null)" = /dev/tty1 ] && [ -z 
     if [ -e /run/murshid-os-direct ] || grep -qw 'murshid-os.software' /proc/cmdline; then
         export WLR_RENDERER=pixman WLR_NO_HARDWARE_CURSORS=1 LIBGL_ALWAYS_SOFTWARE=1
     fi
-    printf '\033[2J\033[H\n      Murshid OS     /     Starting your live session…\n'
+    printf '\033[2J\033[H\n      Murshid OS     /     Starting your session…\n'
     mkdir -p "$HOME/.config"
     # Real GPUs may still be loading firmware when tty1 opens.
     attempts=0

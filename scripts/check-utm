@@ -16,7 +16,7 @@ guest /bin/sh -ec '
     test "$(uname -m)" = "$1"
     uname -m
     LC_ALL=C lscpu | grep "^Vendor ID:" || :
-    /usr/local/bin/murshid-os-check --webapp
+    /usr/local/bin/murshid-os-check
 ' probe "$machine"
 guest /usr/bin/env ELECTRON_RUN_AS_NODE=1 /opt/Murshid/murshid -e '
 const assert = require("node:assert/strict");

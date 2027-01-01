@@ -1,10 +1,10 @@
-# Murshid OS 0.1
+# Murshid OS 0.2.2
 
 [Türkçe](README.tr-TR.md)
 
-**Murshid is the desktop.** A live session opens with a system bar at the top and a single Hermes Webapp tab in Murshid. The main browser window fills the workspace. Terminal and other windows open above it.
+**Murshid is the desktop.** Welcome opens in a single tab. Choose a language and region, set a keyboard layout and decide how to connect AI. You can skip setup and use the browser immediately.
 
-The system runs from a read-only image and keeps changes in RAM. **Save your work somewhere else before shutting down.** The next cold boot starts a fresh session.
+The live session runs from a read-only image and keeps changes in RAM. **Save your work somewhere else before shutting down.** The next cold boot starts a fresh session.
 
 ## Choose an image
 
@@ -12,9 +12,9 @@ This repository contains the source, patches and [build instructions](BUILD.md) 
 
 | Target | Local build output | Boot method |
 | --- | --- | --- |
-| Intel or AMD PC | `output/murshid-os-0.1-amd64.iso` | Hybrid image for a bootable USB drive |
+| Intel or AMD PC | `output/murshid-os-0.2.2-amd64.iso` | Hybrid image for a bootable USB drive |
 | Apple Silicon Mac | `output/Murshid OS ARM64 Fast.utm` | Direct Linux kernel boot in UTM |
-| ARM64 virtual machine with UEFI | `output/murshid-os-0.1-arm64.iso` | Boot from the ISO as a virtual optical disc |
+| ARM64 virtual machine with UEFI | `output/murshid-os-0.2.2-arm64.iso` | Boot from the ISO as a virtual optical disc |
 
 ## Try it from a USB drive
 
@@ -26,26 +26,36 @@ Physical USB hardware and Secure Boot have yet to be tested.
 
 ## Try it on a Mac
 
-On Apple Silicon, open `output/Murshid OS ARM64 Fast.utm` to add it to [UTM](https://getutm.app/), then start **Murshid OS ARM64 Fast**. [Apple’s hardware virtualization](https://docs.getutm.app/settings-qemu/qemu/#use-hypervisor) lets UTM boot the Linux kernel directly. Hermes and the desktop start in parallel. In three [boot tests](BUILD.md) on an Apple M4 Max with x64 emulation idle, the [Hermes setup screen](docs/tests/arm64-fast-hermes.png) appeared in about 10–11 seconds.
+On Apple Silicon, open `output/Murshid OS ARM64 Fast.utm` to add it to [UTM](https://getutm.app/), then start **Murshid OS ARM64 Fast**. [Apple’s hardware virtualization](https://docs.getutm.app/settings-qemu/qemu/#use-hypervisor) lets UTM boot the Linux kernel directly.
 
 The Fast bundle’s only block device is the read-only SquashFS filesystem from the ISO. You can also build separate UTM test machines for ARM64 UEFI and x64 BIOS. All three configurations have shared folders and clipboard sharing disabled and use no writable system disk. The UEFI bundle keeps firmware variables in a separate file. UTM opens each bundle in place, so you may need to reopen it after moving it.
 
 ## Your first session
 
-1. The system bar appears first, followed by Murshid. While **Opening Hermes…** is visible, the tab waits for the local gateway. Emulating x64 on Apple Silicon can take several minutes on first boot.
-2. On **Let’s set up your agent**, choose a provider or select **I'll choose a provider later** to explore the Webapp. The image ships without a model, provider account or API key. The local interface works offline. Chatting with a cloud model requires a network connection and a provider account.
-3. To end the session, click the power button in the upper right, select **Shut down** with the arrow keys and press Enter. A full shutdown clears the local session. Pausing, saving state or restoring a snapshot in UTM can preserve it.
+1. Choose a language and a keyboard. English and Simplified Chinese appear first in the language list. The keyboard indicator in Waybar opens a searchable layout list. **Super+Space** cycles through layouts you have used. Welcome and the Hermes chooser include 30 languages, with both Simplified and Traditional Chinese. The system offers all 327 UTF-8 locales in this Debian image. Entries marked **English UI** use English on the setup screens. Apps use their own translation catalogs. Companion’s panel supports English and Turkish.
+2. Download a model in the background if memory and storage allow, connect an account in Companion or open WebBrain Cloud. New profiles share a connected paid Compass plan with local apps by default. Downloaded models in a live session disappear at shutdown.
+3. Open **Hermes** with Alt+H. Click a model name or use the arrow keys, then choose **Use this computer’s AI**. You can also sign in through the personal Hermes setup. The two choices use separate profiles. Use **Reset Hermes preference** on Welcome to ask again.
+4. To end the session, click the power button in the upper right, select **Shut down** with the arrow keys and press Enter. A full shutdown clears the live session. Pausing, saving state or restoring a snapshot in UTM can preserve it.
+
+### Install on an x64 PC (preview)
+
+Back up the target first. Start the x64 USB, then choose **Install Murshid OS to disk** on Welcome or run `murshid-os-install`. Calamares opens a graphical wizard. Select the disk by model and capacity. **Erase disk deletes all data on that disk.** Review the summary before confirming. This preview uses unencrypted ext4. Secure Boot and dual boot are untested.
+
+Installation copies the clean image. Live tabs, subscriptions and downloaded files stay out of the installed account. Remove the USB after shutdown. Sign in at the text console with the username and password you created. Murshid starts automatically after login.
 
 | Action | Control |
 | --- | --- |
-| Reopen the default Hermes agent | **Hermes** on the top bar or Alt+H |
+| Open Hermes | **Hermes** on the top bar or Alt+H |
 | Switch profiles | Right-click the pink Companion icon and choose a profile under **Hermes agents** |
-| Show the desktop | Click the **Murshid OS** fez in the upper left or press Ctrl+Alt+B |
+| Open Welcome in a new tab | Click **Murshid OS** in the upper left |
+| Show the desktop without opening a tab | Right-click **Murshid OS** or press Ctrl+Alt+B |
+| Restore a minimized terminal | Click its window icon next to the terminal launcher on the top bar |
 | Return to a hidden window | Alt+Tab |
 | Check subscription quotas | Right-click the pink **WebBrain Companion** icon on the top bar |
 | Connect a Compass plan | **WebBrain Compass → Sign in with email** in the Companion menu |
 | Start Pi in a terminal | Press Alt+T, change to your project directory and run `pi` |
-| Open Pi Web | **Developer IDE** in the Companion menu |
+| Open Pi Web | **Pi Web** next to Hermes or Alt+P |
+| Open network settings offline | **Internet settings** beside **Try again** on the connection error page |
 | Open a browser window | Ctrl+N |
 | Close a tab | Ctrl+W. Closing the last tab in the main window opens **New Tab**. |
 | Open a terminal | **>_** or Alt+T |
@@ -61,7 +71,7 @@ Companion uses the same device ID as the WebBrain extension in Murshid’s defau
 1. Right-click the pink Companion icon and choose **WebBrain Compass → Sign in with email**. You can also open **Add a subscription → WebBrain Compass** in the panel.
 2. Enter your billing email in the Compass portal. Click **Send magic link** and open the link in the email.
 3. **Attach here** transfers your plan to this session. **The previous browser loses paid access and stops syncing its profile.** Click the button only if you want to transfer the plan. Companion checks every ten seconds for five minutes. After that, use **Refresh**.
-4. To use your paid plan in Pi, wait for **Plan connected**, then turn on **Allow Pi Web and other local apps to use Compass**. This permission is off by default. Network access in Companion must be off. Local apps can then use Light (`compass`) and Max (`compass-max`) against your weekly quota.
+4. **Allow Pi Web and other local apps to use Compass** is on by default for new profiles. Once you connect a paid plan, local apps can use Light (`compass`) and Max (`compass-max`) against your weekly quota. You can turn it off in Companion. Network sharing suspends access. Replacing the browser device ID turns the permission off.
 
 A full shutdown clears the live profile and local permissions. **Your subscription stays attached to the last device ID.** To move it back, open the Compass portal in the browser you want to use and select **Attach here** again. You may need to sign in again to resume profile sync.
 
@@ -80,21 +90,21 @@ To check your build, look for **Ready · 0.26.1** under **Developer IDE** in [Co
 
 The Pi Web server starts when you open it. Turning off **Enable Pi Web** hides the tray shortcut. You can turn it back on without downloading anything.
 
-By default, only this computer can reach Pi Web. Pi can edit files and run commands with the session user’s permissions. A full shutdown clears chats, settings and project files stored in RAM. Export anything you want to keep first. Both tools remain installed on the next boot.
+By default, only this computer can reach Pi Web. Pi can edit files and run commands with the session user’s permissions. In a live session a full shutdown clears chats, settings and project files stored in RAM. Export anything you want to keep first. Both tools remain installed on the next boot.
 
 ## Managing windows and keyboard focus
 
-When you close the front window, keyboard focus moves to the next open window. Closing the last floating window returns focus to Murshid. For example, after typing `exit` in Terminal you can press Ctrl+T to open a new tab without touching the mouse. Minimized windows stay hidden.
+When you close the front window, keyboard focus moves to the next open window. Closing the last floating window returns focus to Murshid. For example, after typing `exit` in Terminal you can press Ctrl+T to open a new tab without touching the mouse. Each terminal keeps its own button on the top bar until you close it. Hover over a button to see its title.
 
-The main window has no minimize, maximize or close buttons. Alt+F4 leaves it open. Clicking the fez minimizes other windows and preserves their contents. Additional browser windows have standard window controls. If the browser exits, a supervisor restarts it. Session restore is on by default and reloads the last saved tabs from RAM during the same boot.
+The main window has no minimize, maximize or close buttons. Alt+F4 leaves it open. Clicking the fez minimizes other windows, preserves their contents and opens Welcome in a new tab. Additional browser windows have standard window controls. If the browser exits, a supervisor restarts it. Session restore is on by default and reloads the last saved tabs from RAM during the same boot.
 
 The build applies the [Linux desktop patch](browser/murshid-os.patch) only to the application archive inside the image. The `--murshid-os` flag activates it. Subscription percentages appear in the Companion menu. The percentage beside the speaker on the system bar is the volume level.
 
 ## How it works
 
-- **Desktop.** labwc manages floating windows on Wayland. The desktop includes Waybar, foot, NetworkManager and PipeWire. The system signs in automatically as `murshid-os`, an unprivileged user. The [startup script](overlay/etc/xdg/labwc/autostart) selects the classic tab layout on first launch. You can change it in Murshid settings.
+- **Desktop.** labwc manages floating windows on Wayland. The desktop includes Waybar, foot, NetworkManager and PipeWire. The live session signs in as `murshid-os`. On x64 this account can run only the fixed installer command with sudo. The [startup script](overlay/etc/xdg/labwc/autostart) selects the classic tab layout on first launch. You can change it in Murshid settings.
 - **Browser.** Both architectures run the [Murshid 0.3.0 source preview](https://github.com/webbrain-one/webbrain/tree/c8f03308fea884ed504f506f99648105d81eb07b/apps/murshid) with WebBrain 58.4.0 and Blood. The fez on the system bar brings the desktop forward. Horizontal tabs start at the left edge of the browser. Both virtual machines use software rendering. The browser sandbox and Bubblewrap for Blood stay enabled.
-- **Agent.** The ISO includes [Hermes 1.1.2](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.2), its Python environment and the prebuilt Webapp. The [launcher](overlay/usr/local/bin/murshid-os-start) opens the default profile. It passes the one-time link generated by Hermes to the same tab through a temporary directory readable only by the session user. The gateway listens only on `127.0.0.1:9120` inside the guest.
+- **Agent.** The ISO includes [Hermes 1.1.2](https://github.com/NousResearch/hermes-agent/releases/tag/v1.1.2), its Python environment and the prebuilt Webapp. The [launcher](overlay/usr/local/bin/murshid-os-start) starts the personal profile on loopback port 9120 or the separate `murshid-computer` profile on 9121. The latter uses Companion’s OpenAI-compatible local endpoint without copying subscription credentials.
 - **Companion.** The OS starts `0.8.0-murshid-os`, based on [Companion 0.8.0](https://github.com/webbrain-one/webbrain/releases/tag/systray-v0.8.0), at login. `MURSHID_COMPANION` points Murshid to that same executable. The OS-specific Hermes menu lists profiles through the Hermes CLI. Selecting a profile opens the Webapp. Murshid manages tab-reading and MCP pairing permissions separately.
 - **Live system.** Debian 13 boots from read-only SquashFS. OverlayFS stores writes in RAM. Compatibility mode uses Debian live-boot. The design uses no persistent overlay, swap or hibernation. See the [build and test guide](BUILD.md) for details.
 

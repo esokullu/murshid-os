@@ -98,13 +98,16 @@ async function check(browser) {
   await submit(connect, '/compass/connect');
   await update({ compass_connecting: true });
   await screenshot('kontrol');
-  await update({ compass_connecting: false, compass: { status: 'ok', tier: 'plus' } });
+  // Fresh OS profiles consume the local-sharing default at browser handoff.
+  await update({ compass_connecting: false, serve_compass: true, compass: { status: 'ok', tier: 'plus' } });
   assert.equal(await page.innerText('.connected-plan'), 'Plan bağlandı');
   assert.equal(await page.locator(cancel).count(), 0);
   assert.equal(await page.locator(connect).count(), 0);
-  assert(!await page.isChecked(share));
+  assert(await page.isChecked(share));
   await screenshot('plus');
-  await update({ network: true });
+  await submit(share, '/settings', JSON.stringify({ serve_compass: false }));
+  await update({ serve_compass: false, network: true });
+  assert(!await page.isChecked(share));
   assert(await page.isDisabled(share));
   await update({ network: false, compass: { status: 'ok', tier: 'paid' } });
   await submit(share, '/settings', JSON.stringify({ serve_compass: true }));
@@ -116,7 +119,7 @@ async function check(browser) {
   await submit(share, '/settings', JSON.stringify({ serve_compass: false }));
   assert.deepEqual(requests, []);
   assert.deepEqual(errors, []);
-  console.log('PASS Compass panel EN/TR, add/settings, session, polling, free/plus/paid, explicit local sharing');
+  console.log('PASS Compass panel EN/TR, add/settings, session, polling, free/plus/paid, sharing default and opt-out');
 }
 (async () => {
   const browser = await chromium.launch();

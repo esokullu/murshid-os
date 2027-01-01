@@ -1,0 +1,33 @@
+--- a/internal/app/routes.go
++++ b/internal/app/routes.go
+@@ -700,7 +700,14 @@
+ 			fail(c, http.StatusConflict, errors.New("this companion shows no panel window"))
+ 			return
+ 		}
+-		go a.OpenPanel("")
++		view := c.Query("view")
++		switch view {
++		case "", "add", "compass", "local":
++			go a.OpenPanel(view)
++		default:
++			c.AbortWithStatus(http.StatusBadRequest)
++			return
++		}
+ 		c.JSON(http.StatusOK, gin.H{"ok": true})
+ 	})
+ 	api.POST("/open", func(c *gin.Context) {
+--- a/internal/hermes/cli.go
++++ b/internal/hermes/cli.go
+@@ -135,6 +135,12 @@
+ 	}
+ 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute) // first launch builds the renderer
+ 	defer cancel()
++	if id == "default" || id == "murshid-computer" {
++		if _, err := os.Stat("/usr/local/bin/murshid-os-hermes"); err == nil {
++			_, err = run(ctx, "/usr/local/bin/murshid-os-hermes")
++			return err
++		}
++	}
+ 	out, err := run(ctx, cli.Path, "-p", id, "webapp")
+ 	if err != nil {
+ 		return err

@@ -1,0 +1,23 @@
+componentName: murshid
+windowSize: 900px,560px
+windowPlacement: center
+sidebar: widget
+navigation: widget
+strings:
+  productName: Murshid OS
+  shortProductName: Murshid
+  version: '0.2.2'
+  shortVersion: '0.2.2'
+  versionedName: Murshid OS 0.2.2
+  shortVersionedName: Murshid OS 0.2.2
+  bootloaderEntryName: Murshid
+images:
+  productIcon: murshid.png
+  productLogo: murshid.png
+  productWelcome: murshid.png
+style:
+  SidebarBackground: '#201c37'
+  SidebarText: '#f9f6ef'
+  SidebarTextCurrent: '#201c37'
+  SidebarBackgroundCurrent: '#ffcf95'
+slideshow: [ murshid.png ]

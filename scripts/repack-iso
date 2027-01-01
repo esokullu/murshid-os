@@ -5,7 +5,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 arch=${ARCH:-amd64}
 test "$arch" = amd64 || { echo "repack-iso supports amd64 only" >&2; exit 2; }
-image=murshid-os-0.1-amd64.iso
+image=murshid-os-0.2.2-amd64.iso
 base=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 log=.work/repack-amd64.log
 command -v docker >/dev/null

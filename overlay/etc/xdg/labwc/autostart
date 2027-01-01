@@ -18,7 +18,10 @@ if [ ! -e "$runtimes/developer-ide" ]; then
     ln -s /opt/murshid-os/developer-ide "$runtimes/developer-ide"
 fi
 if [ ! -e "$config/companion.json" ]; then
-    (umask 077; printf '%s\n' '{"developer_ide":true}' >"$config/companion.json")
+    (umask 077; printf '%s\n' '{"developer_ide":true,"serve_compass_on_first_link":true}' >"$config/companion.json")
+fi
+if [ -e /etc/murshid-installed ] && [ ! -f "$HOME/.config/murshid-os/keyboards.json" ]; then
+    murshid-os-keyboard --init
 fi
 waybar >"$XDG_RUNTIME_DIR/waybar.log" 2>&1 &
 # Start profile discovery while Electron loads. Murshid reuses an existing service.

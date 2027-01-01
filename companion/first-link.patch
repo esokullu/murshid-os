@@ -1,0 +1,75 @@
+--- a/internal/settings/settings.go
++++ b/internal/settings/settings.go
+@@ -104,6 +104,9 @@
+ 	// proxy, so programs on this computer can use the plan as a model.
+ 	// Paid plans only, and never while network access is on.
+ 	ServeCompass bool `json:"serve_compass,omitempty"`
++	// Set once by the Murshid OS first-run configuration. Never carry
++	// the initial preference over to a replacement browser identity.
++	ServeCompassOnFirstLink bool `json:"serve_compass_on_first_link,omitempty"`
+ 	// Opting out of free Light never opts a paid plan in or out.
+ 	DisableCompassLight bool `json:"disable_compass_light,omitempty"`
+ 	// CompassShared is set when Murshid hands over the WebBrain extension's
+--- a/internal/app/compass_connect.go
++++ b/internal/app/compass_connect.go
+@@ -70,11 +70,14 @@
+ 	a.mu.Lock()
+ 	replaced := a.Store.Get().CompassGuid != guid
+ 	_, err := a.Store.Update(func(s *settings.Settings) {
++		if !s.CompassShared && s.ServeCompassOnFirstLink {
++			s.ServeCompass = true
++		} else if replaced {
++			s.ServeCompass = false
++		}
++		s.ServeCompassOnFirstLink = false
+ 		s.CompassGuid = guid
+ 		s.CompassShared = true
+-		if replaced {
+-			s.ServeCompass = false
+-		}
+ 	})
+ 	if err == nil && replaced {
+ 		a.stopCompassCheckLocked()
+--- a/internal/app/compass_connect_test.go
++++ b/internal/app/compass_connect_test.go
+@@ -152,3 +152,40 @@
++func TestMurshidOSFirstLink(t *testing.T) {
++	a := newCompassApp(t)
++	if _, err := a.Store.Update(func(s *settings.Settings) { s.ServeCompassOnFirstLink = true }); err != nil {
++		t.Fatal(err)
++	}
++	link := func(id string, want bool) {
++		t.Helper()
++		if err := a.setCompassDevice(id); err != nil {
++			t.Fatal(err)
++		}
++		if s := a.Store.Get(); s.ServeCompassOnFirstLink || s.ServeCompass != want {
++			t.Fatalf("unexpected sharing setting after handoff, want %t", want)
++		}
++	}
++	link(sessionGUID, true)
++	if a.compassSrv != nil {
++		t.Fatal("served before a plan was verified")
++	}
++	a.fetchCompass = func(context.Context, string) compass.State {
++		return compass.State{Status: "ok", Tier: "plus"}
++	}
++	a.RefreshCompass()
++	if a.compassSrv == nil || a.compassSrv.LightOnly() {
++		t.Fatal("expected local Compass on first paid plan")
++	}
++	if _, err := a.Store.Update(func(s *settings.Settings) { s.ServeCompass = false }); err != nil {
++		t.Fatal(err)
++	}
++	a.SyncCompassServe()
++	link(sessionGUID, false)
++	a.RefreshCompass()
++	if a.compassSrv != nil {
++		t.Fatal("opt-out lost on refresh")
++	}
++	link(compass.NewGuid(), false)
++}
++
+ func TestCompassLocalSharing(t *testing.T) {
+ 	a, e := speechTestApp(t)
+ 	if err := a.setCompassDevice(sessionGUID); err != nil {

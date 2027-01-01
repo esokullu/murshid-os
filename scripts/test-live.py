@@ -36,7 +36,7 @@ def wait_for_agent(stream, vm):
     raise TimeoutError("Guest agent did not start")
 
 
-def check_guest(stream, first, usb=None, capture=None):
+def check_guest(stream, first, usb=None, capture=None, welcome_only=False):
     script = r"""
     cd /home/murshid-os
     test "$(cat /proc/sys/kernel/hostname)" = murshid-os
@@ -54,34 +54,76 @@ def check_guest(stream, first, usb=None, capture=None):
         test "$mode" = "$2"
         echo "OK     Fast USB initramfs, $mode firmware, $device mounted read-only"
     fi
-    # No user is present in this disposable guest. Check the destination only.
+    # Boot must not open Hermes before the user picks a provider.
     python3 - <<'PYTHON'
-import json, time, sys
+import json, time, re, urllib.request, urllib.error
 from pathlib import Path
 session = Path(".config/Murshid/murshid-session.json")
-state = 'no session'
-for _ in range(310):
+bootstrap = Path("/run/user/1000/welcome.html")
+for _ in range(180):
     try:
+        origin, key = re.search(r'(http://127[.]0[.]0[.]1:[0-9]+)/#([a-zA-Z0-9_-]+)', bootstrap.read_text()).groups()
         windows = json.loads(session.read_text())["windows"]
         tabs = windows[0]["tabs"]
-        state = (len(windows), len(tabs), windows[0].get("bounds") is None,
-                 tabs[0].get("url", "").rstrip("#/") == "http://127.0.0.1:9120",
-                 "Hermes" in tabs[0].get("title", ""))
         if (len(windows) == 1 and windows[0].get("bounds") is None and len(tabs) == 1 and
-                tabs[0].get("url", "").rstrip("#/") == "http://127.0.0.1:9120" and
-                "Hermes" in tabs[0].get("title", "")):
+                tabs[0]["url"].rstrip("/") == origin and "Murshid OS" in tabs[0]["title"]):
             break
-    except (OSError, ValueError, KeyError, IndexError):
+    except (OSError, ValueError, KeyError, IndexError, AttributeError):
         pass
     time.sleep(1)
 else:
-    sys.exit(f"Expected one Hermes tab. Window count, tab count, maximized, local URL and title = {state}")
+    raise SystemExit("Expected a single welcome tab without a URL fragment")
+
+def action(name, value="", secret=key):
+    req = urllib.request.Request(origin + "/api", json.dumps(dict(action=name, value=value)).encode(),
+                                 headers={"Origin":origin, "X-Murshid":secret})
+    return json.load(urllib.request.urlopen(req,timeout=45))
+
+try:
+    action("state", secret="wrong")
+except urllib.error.HTTPError as e:
+    assert e.code == 403
+else:
+    raise SystemExit("Welcome service accepted an invalid key")
+state = action("state")
+assert state["keyboard"] == "us"
+with urllib.request.urlopen(origin + "/layouts", timeout=10) as response:
+    assert list(json.load(response))[:2] == ["us", "cn"]
+if Path("/run/murshid-os-usb").exists():
+    assert state["install"]
+    assert Path("/etc/sudoers.d/murshid-installer").stat().st_mode & 0o777 == 0o440
+    assert "slideshow:" in Path("/etc/calamares/branding/murshid/branding.desc").read_text()
+    print("OK     Live installer available with branding and restricted launcher")
+action("keyboard", "tr:f")
+assert action("state")["keyboard"] == "tr:f"
+action("keyboard", "us")
+print("OK     Private welcome tab and live XKB switch")
+with urllib.request.urlopen(origin + "/languages", timeout=10) as response:
+    langs = json.load(response)
+assert len(langs) >= 327 and "ar_SA" in langs and "zh_TW" in langs
+action("language", "ar_SA")
+assert action("state")["language"] == "ar_SA"
+assert Path(".config/murshid-os/locales/ar_SA.UTF-8/LC_IDENTIFICATION").is_file()
+# Session restore can retain the title from the last navigation. Observe the
+# actual desktop instead. On a wide screen the illustration moves to the right.
+import subprocess
+for _ in range(40):
+    frame = subprocess.check_output(["grim", "-t", "ppm", "-"],
+        env={"XDG_RUNTIME_DIR":"/run/user/1000", "WAYLAND_DISPLAY":"wayland-0"})
+    _, size, _, pixels = frame.split(b"\n", 3)
+    width, height = map(int, size.split())
+    def brightness(x):
+        start = (int(height * 0.48) * width + int(width * x)) * 3
+        return sum(pixels[start:start+3])
+    if width > 780 and brightness(.04) > 650 and brightness(.96) < 590:
+        break
+    time.sleep(1)
+else:
+    raise SystemExit("Arabic right-to-left desktop did not appear")
+print("OK    ", len(langs), "locales, offline Arabic locale and right-to-left layout")
 PYTHON
-    test -s /run/murshid-os-boot/welcome.html
-    systemctl is-active --quiet murshid-os-prepare.service
-    echo 'OK     Murshid OS and early Hermes service'
-    echo 'OK     Offline Murshid opens directly into Hermes'
-    murshid-os-check --webapp
+    test -z "$(ss -Hltn 'sport = :9120 or sport = :9121')"
+    murshid-os-check
     # This disposable VM has no NIC. Verify the real extension handoff even
     # when Compass usage cannot be fetched. Never log account or device data.
     python3 - <<'PYTHON'
@@ -94,8 +136,8 @@ for _ in range(40):
     with urllib.request.urlopen(request, timeout=10) as response:
         state = json.load(response)
     if state.get("compass_can_connect"):
-        assert not state["compass_connecting"] and not state.get("serve_compass")
-        print("OK     Fresh Compass session ready, sharing off")
+        assert not state["compass_connecting"] and state.get("serve_compass") and not state.get("network")
+        print("OK     Fresh Compass session ready, local sharing enabled, LAN off")
         break
     time.sleep(1)
 else:
@@ -103,25 +145,9 @@ else:
 PYTHON
     export XDG_RUNTIME_DIR=/run/user/1000 WAYLAND_DISPLAY=wayland-0
     if [ "$3" = capture ]; then
-        # The test VM has no NIC, private account or personal data. Only sample
-        # the provider screen after the launch link has left the address bar.
-        /usr/bin/python3 - <<'PYTHON'
-import subprocess, time
-for _ in range(55):
-    frame = subprocess.check_output(["grim", "-t", "ppm", "-"])
-    # The setup badge and the earlier connection progress bar share a color.
-    # Check for the badge above the first provider row, not the progress bar.
-    _, size, _, pixels = frame.split(bytes([10]), 3)
-    width, height = map(int, size.split())
-    y = height // 2 + 38
-    if pixels[y * width * 3:(y + 32) * width * 3].count(bytes((0, 0, 242))) > 1000:
-        break
-    time.sleep(2)
-else:
-    raise SystemExit("Expected the Hermes provider choices")
-subprocess.run(["grim", "-l", "1", "/run/user/1000/desktop.png"], check=True)
-PYTHON
+        grim -l 1 /run/user/1000/desktop.png
     fi
+    if [ "$4" = welcome ]; then exit 0; fi
     # Only run interactive probes in this disposable, offline VM.
     for id in first second; do
         foot -a "probe-$id" -T Probe /usr/bin/sleep 120 >/dev/null 2>&1 &
@@ -134,17 +160,55 @@ PYTHON
     wlrctl toplevel close app_id:probe-first
     timeout 10 wlrctl toplevel waitfor app_id:murshid 'title:Murshid OS' state:active
     echo 'OK     Last floating window closed, focus returned to Murshid automatically'
-    foot -T Probe /usr/bin/sleep 60 >/dev/null 2>&1 &
+    foot -T Probe /usr/bin/sleep 180 >/dev/null 2>&1 &
+    terminal=$!
     timeout 30 wlrctl toplevel waitfor app_id:foot state:active
-    murshid-os-focus
+    # Drive the real Waybar on the test image at its default 1x scale.
+    click_bar() {
+        wlrctl pointer move -5000 -5000
+        sleep 0.2
+        wlrctl pointer move "$1" 17
+        sleep 0.2
+        wlrctl pointer click
+    }
+    click_bar 45
     timeout 10 wlrctl toplevel waitfor app_id:foot state:minimized
     wlrctl toplevel find app_id:murshid 'title:Murshid OS' state:active
+    python3 - <<'PYTHON'
+import json, time, re
+from pathlib import Path
+origin = re.search(r'http://127[.]0[.]0[.]1:[0-9]+', Path("/run/user/1000/welcome.html").read_text())[0]
+for _ in range(90):
+    try:
+        windows = json.loads(Path(".config/Murshid/murshid-session.json").read_text())["windows"]
+        tabs = windows[0]["tabs"]
+        if len(windows) == 1 and len(tabs) == 2 and all(
+                t["url"].rstrip("/") == origin and "Murshid OS" in t["title"] for t in tabs):
+            break
+    except (OSError, ValueError, KeyError, IndexError):
+        pass
+    time.sleep(1)
+else:
+    raise SystemExit("The logo did not open a second Welcome tab")
+print("OK     Logo opens Welcome in a new tab and preserves the first tab")
+PYTHON
+    click_bar 330
+    timeout 10 wlrctl toplevel waitfor app_id:foot state:active
+    kill -0 "$terminal"
+    click_bar 330
+    timeout 10 wlrctl toplevel waitfor app_id:foot state:minimized
+    kill -0 "$terminal"
     wlrctl toplevel close app_id:foot
-    echo 'OK     Floating terminal and return via Murshid OS logo'
+    for attempt in $(seq 1 20); do
+        if ! kill -0 "$terminal" 2>/dev/null; then break; fi
+        sleep 0.5
+    done
+    if kill -0 "$terminal" 2>/dev/null || wlrctl toplevel find app_id:foot; then exit 1; fi
+    echo 'OK     Taskbar restores and minimizes the same terminal, close removes it'
     wlrctl toplevel minimize app_id:murshid 'title:Murshid OS'
     timeout 10 wlrctl toplevel waitfor app_id:murshid 'title:Murshid OS' state:unminimized
     echo 'OK     Desktop survives compositor minimize'
-    for folder in . .config/Murshid .config/webbrain-companion .hermes; do
+    for folder in . .config/Murshid .config/webbrain-companion .config/murshid-os; do
         test -d "$folder"
         marker="$folder/.murshid-os-test"
         test ! -e "$marker"
@@ -157,11 +221,12 @@ PYTHON
         fi
     done
     """
-    # Pi Web opens another tab. Run this last, after the Hermes focus tests.
+    # Pi Web opens another tab. Run this last, after the desktop focus tests.
     pi_test = Path(__file__).with_name("test-pi.py").read_text()
-    script += "\npython3 - <<'CHECK_PI'\n" + pi_test + "\nCHECK_PI\n"
+    script += "\npython3 - --waybar <<'CHECK_PI'\n" + pi_test + "\nCHECK_PI\n"
     args = ["-u", "murshid-os", "--", "/bin/sh", "-ec", script, "probe",
-            "first" if first else "second", usb or "optical", "capture" if capture else "skip"]
+            "first" if first else "second", usb or "optical", "capture" if capture else "skip",
+            "welcome" if welcome_only else "full"]
     pid = request(stream, "guest-exec", path="/usr/sbin/runuser", arg=args, **{"capture-output": True})["pid"]
     for _ in range(820 if capture else 655):
         status = request(stream, "guest-exec-status", pid=pid)
@@ -184,7 +249,7 @@ PYTHON
     raise TimeoutError("Guest tests timed out")
 
 
-def boot(image, first, arch, usb=None, debug=None):
+def boot(image, first, arch, usb=None, debug=None, welcome_only=False):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "agent.sock"
         if arch == "arm64":
@@ -228,7 +293,7 @@ def boot(image, first, arch, usb=None, debug=None):
                 with sock.makefile("rwb", buffering=0) as stream:
                     wait_for_agent(stream, vm)
                     print(f"Boot {1 if first else 2} · guest agent ready after {time.monotonic()-start:.1f}s", flush=True)
-                    check_guest(stream, first, usb, debug / "desktop.png" if debug else None)
+                    check_guest(stream, first, usb, debug / "desktop.png" if debug else None, welcome_only)
                     print(f"Verified guest after {time.monotonic()-start:.1f}s in software emulation", flush=True)
                     request(stream, "guest-exec", path="/usr/bin/systemctl", arg=["poweroff"])
             if vm.wait(timeout=90) != 0:
@@ -245,6 +310,7 @@ if __name__ == "__main__":
     parser.add_argument("--arch", choices=("amd64", "arm64"), default="amd64")
     parser.add_argument("--usb", choices=("bios", "uefi", "both"), help="Boot an amd64 hybrid image as a USB stick")
     parser.add_argument("--optical-once", action="store_true", help="Check a single compatibility boot from CD")
+    parser.add_argument("--welcome-only", action="store_true", help="Stop after Welcome, locale and desktop checks")
     parser.add_argument("--debug-dir", type=Path, help="Serial log and local monitor for diagnostic boots")
     args = parser.parse_args()
     iso = args.iso.resolve(strict=True)
@@ -255,10 +321,10 @@ if __name__ == "__main__":
     if args.usb:
         modes = ("bios", "uefi") if args.usb == "both" else (args.usb,)
         for mode in modes:
-            boot(iso, mode == "bios", args.arch, mode, args.debug_dir)
+            boot(iso, mode == "bios", args.arch, mode, args.debug_dir, args.welcome_only)
         print(f"PASS   Offline USB cold boot ({args.usb})")
-    elif args.optical_once:
-        boot(iso, True, args.arch, debug=args.debug_dir)
+    elif args.optical_once or args.welcome_only:
+        boot(iso, True, args.arch, debug=args.debug_dir, welcome_only=args.welcome_only)
         print("PASS   Offline optical cold boot")
     else:
         for first in (True, False):

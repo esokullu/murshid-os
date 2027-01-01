@@ -24,3 +24,16 @@ firmware-carl9170
 bluez
 pciutils
 usbutils
+calamares
+grub-efi-amd64-bin
+grub-pc-bin
+grub2-common
+efibootmgr
+sudo
+rsync
+dosfstools
+e2fsprogs
+parted
+squashfs-tools
+keyboard-configuration
+qt6-wayland

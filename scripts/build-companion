@@ -18,6 +18,8 @@ git -C "$webbrain" archive "$rev:apps/webbrain-systray" | tar xf - -C "$src"
 git apply --directory="$src" companion/hermes-tray.patch
 git apply --directory="$src" companion/compass-connect.patch
 git apply --directory="$src" companion/pi-light.patch
+git apply --directory="$src" companion/welcome.patch
+git apply --directory="$src" companion/first-link.patch
 if [ "${TEST_COMPANION:-0}" = 1 ]; then
     (cd "$src" && CGO_ENABLED=0 go test ./...)
     node scripts/test-compass.cjs "$src/internal/panel/assets"

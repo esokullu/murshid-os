@@ -19,7 +19,7 @@ if args.direct:
     name += " Fast"
 output = pathlib.Path(__file__).resolve().parents[1] / "output"
 bundle = (args.output_dir or output) / (name + ".utm")
-image = output / f"murshid-os-0.1-{args.arch}.iso"
+image = output / f"murshid-os-0.2.2-{args.arch}.iso"
 variables = args.utm / "Contents/Resources/qemu/edk2-arm-vars.fd"
 if not image.is_file():
     raise SystemExit("Build the live ISO first.")
@@ -31,7 +31,7 @@ vm_id = uuid.uuid4()
 cfg = dict(
     ConfigurationVersion=4, Backend="QEMU",
     Information=dict(Name=name, UUID=str(vm_id).upper(), IconCustom=False, Icon="debian",
-                     Notes="Murshid OS 0.1 · Live Linux · Shut down to discard the session."),
+                     Notes="Murshid OS 0.2.2 · Live Linux · Shut down to discard the session."),
     System=dict(Architecture="aarch64" if arm else "x86_64", CPU="default" if arm else "max",
                 CPUCount=4, CPUFlagsAdd=[], CPUFlagsRemove=[], Target="virt" if arm else "q35",
                 MemorySize=8192, ForceMulticore=not arm, JITCacheSize=512),

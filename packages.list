@@ -78,3 +78,8 @@ fonts-inter
 whiptail
 libgtk-3-0t64
 libnotify4
+python3-gi
+gir1.2-gtk-3.0
+python3-yaml
+fonts-noto-core
+fonts-noto-cjk

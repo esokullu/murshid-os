@@ -4,6 +4,7 @@ import json
 from pathlib import Path
 import socket
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import time
 from urllib.parse import urlsplit
@@ -136,7 +137,20 @@ def main():
     check_cli_preset()
     wait_phase("ready")  # Never call enable or install.
     before = {tab.get("url") for tab in tabs()}
-    panel("open")
+    if "--waybar" in sys.argv:
+        # The disposable live test starts Waybar at scale 1, with Pi Web beside Hermes.
+        for move in (["move", "-5000", "-5000"], ["move", "239", "17"], ["click"]):
+            subprocess.run(["wlrctl", "pointer", *move], check=True)
+            time.sleep(0.2)
+        for _ in range(30):
+            if panel()["phase"] != "ready":
+                break
+            time.sleep(1)
+        else:
+            raise SystemExit("The Pi Web button did not start the IDE")
+        print("OK     Pi Web launched from Waybar", flush=True)
+    else:
+        panel("open")
     try:
         wait_phase("running", "starting", 120)
         port = pi_tab(before)

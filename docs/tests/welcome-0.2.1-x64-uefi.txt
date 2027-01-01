@@ -1,0 +1,29 @@
+d2080082c525c08d8c8ae0270ddb3fff75b33a0052257f51eed80a561c2bcd4c  murshid-os-0.2.1-amd64.iso
+Boot 2 · guest agent ready after 14.3s
+OK     Fast USB initramfs, uefi firmware, /dev/sda mounted read-only
+OK     Live installer available with branding and restricted launcher
+OK     Private welcome tab and live XKB switch
+OK     327 locales, offline Arabic locale and right-to-left layout
+OK     Unprivileged desktop user
+OK     Read-only live image
+OK     RAM-backed writes
+OK     Live upper directory
+OK     No active swap
+OK     labwc
+OK     waybar
+OK     murshid
+OK     Supervised OS mode
+OK     Murshid OS desktop
+OK     One Companion process
+OK     Companion running from the OS image
+OK     Matching Murshid fallback
+OK     Companion loopback service
+OK     WebBrain Companion 0.8.0-murshid-os with Pi Web settings
+OK     Installed Hermes renderer
+OK     Pi CLI on PATH
+OK     Pi Web on PATH
+OK     Bundled Pi runtime
+OK     Bubblewrap namespace
+OK     Fresh Compass session ready, sharing off
+Verified guest after 79.8s in software emulation
+PASS   Offline USB cold boot (uefi)

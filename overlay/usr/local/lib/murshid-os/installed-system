@@ -1,0 +1,20 @@
+#!/bin/sh
+# Calamares runs this inside the target, after unpackfs and before GRUB.
+set -eu
+test -s /murshid-kernel
+test ! -e /run/live/medium
+set -- /usr/lib/modules/*-amd64
+test "$#" = 1 && test -d "$1" || exit 1
+kernel=${1##*/}
+mkdir -p /boot
+mv /murshid-kernel "/boot/vmlinuz-$kernel"
+rm -f /etc/systemd/system/getty@tty1.service.d/autologin.conf /etc/sudoers.d/murshid-installer
+usermod --lock --shell /usr/sbin/nologin murshid-os
+touch /etc/murshid-installed
+rm -f /etc/systemd/system/apt-daily.timer /etc/systemd/system/apt-daily-upgrade.timer
+sed -i 's/Local files and tabs clear on shutdown.//;s/Live \&nbsp;/Installed \&nbsp;/' /usr/share/murshid-os/start.html
+ln -sf /run/NetworkManager/resolv.conf /etc/resolv.conf
+mkdir -p /boot/grub
+printf '%s\n' 'GRUB_TIMEOUT=3' 'GRUB_DISTRIBUTOR="Murshid OS"' 'GRUB_DISABLE_OS_PROBER=true' 'GRUB_CMDLINE_LINUX_DEFAULT="quiet murshid-os.software"' >/etc/default/grub
+update-initramfs -c -k "$kernel"
+test -s "/boot/initrd.img-$kernel"

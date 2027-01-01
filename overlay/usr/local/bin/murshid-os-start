@@ -1,99 +1,317 @@
 #!/usr/bin/python3
-"""Start one Murshid window and use Hermes' own short-lived Webapp login in that tab."""
-import fcntl
+"""User-session welcome service. Never forward arbitrary URLs or commands."""
+import hashlib
+import hmac
+import http.client
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
 import re
+import secrets
 import shutil
 import subprocess
 import sys
-import tempfile
-import time
+import threading
+import yaml
 
-preboot = Path("/run/murshid-os-boot")
-runtime = preboot if preboot.is_dir() else Path(os.environ["XDG_RUNTIME_DIR"])
+HOME = Path.home()
+CONFIG = HOME / ".config/murshid-os"
+RUNTIME = Path(os.environ.get("XDG_RUNTIME_DIR", "/run/user/" + str(os.getuid())))
+SHARE = Path("/usr/share/murshid-os")
+LIVE = Path("/run/live/medium/live/filesystem.squashfs").is_file()
+INSTALL = LIVE and Path("/usr/bin/calamares").exists()
+def supported(path=Path("/usr/share/i18n/SUPPORTED")):
+    # Use the distro's exact localedef source names, including script modifiers.
+    result = {"en": "en_US", "tr": "tr_TR"}
+    if path.exists():
+        for line in path.read_text().splitlines():
+            fields = line.split()
+            if len(fields) != 2 or fields[1] != "UTF-8":
+                continue
+            name = fields[0].removesuffix(".UTF-8")
+            if name not in ("en_US", "tr_TR") and re.fullmatch(r"(?:C|[a-z]{2,3}(?:_[A-Z]{2})?)(?:@[a-z]+)?", name):
+                result[name] = name
+    return result
+
+
+LANGS = supported()
+LOCALE_LOCK = threading.Lock()
+
+
+def default_language():
+    locale = os.getenv("LANG", "").replace(".UTF-8", "").replace(".utf8", "")
+    return next((key for key, name in LANGS.items() if name == locale and name != "C"), "en")
+
+
+LOCK = threading.Lock()
+LAUNCH = threading.Lock()
+KEY = secrets.token_urlsafe(32)
+PROFILE = "murshid-computer"
 os.umask(0o077)
-ticket = re.compile(r"http://127\.0\.0\.1:9120/webapp/launch#ticket=[a-zA-Z0-9_-]+")
 
 
-def login():
-    # The CLI owns configuration, gateway startup and login. Never log its output.
-    result = subprocess.run(
-        ["hermes", "-p", "default", "webapp", "--no-open"],
-        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
-        timeout=150, text=True, errors="replace",
-    )
-    if result.returncode == 0:
-        for line in result.stdout.splitlines():
-            if ticket.fullmatch(line.strip()):
-                return line.strip()
-    return None
+def read(path, default=None):
+    return json.loads(path.read_text()) if path.is_file() else default
 
 
-def update(directory, script):
-    temp = directory / "status.next"
-    temp.write_text(script)
-    temp.replace(directory / "status.js")
+def write(path, value):
+    tmp = path.with_suffix(".next")
+    tmp.write_text(value)
+    tmp.replace(path)
 
 
-def refresh_label():
-    # Waybar can still be registering its handlers while Hermes is starting.
-    subprocess.run(["pkill", "-RTMIN+8", "--require-handler", "-u", str(os.getuid()), "-x", "waybar"], check=False)
+def preferences(**changes):
+    with LOCK:
+        path = CONFIG / "preferences.json"
+        data = read(path, {})
+        if changes:
+            data.update(changes)
+            write(path, json.dumps(data))
+        return data
 
 
-def show(page):
-    with (Path(os.environ["XDG_RUNTIME_DIR"]) / "browser.log").open("w") as log:
-        subprocess.Popen(["murshid-os-desktop", page.as_uri()], stdout=log, stderr=subprocess.STDOUT)
-
-
-def main():
-    prepare = sys.argv[1:] == ["--prepare"]
-    if runtime == preboot and not prepare:
-        # The boot service owns the short-lived ticket. Reuse its private page.
-        page = preboot / "welcome.html"
-        for _ in range(50):
-            if page.is_file() and not (preboot / "expired").exists():
-                show(page)
-                return
-            time.sleep(0.02)
-    lock = (runtime / "murshid-os-hermes.lock").open("a")
+def language(lang):
+    locale = LANGS[lang]
+    # Compile just the requested locale from Debian's offline locale sources.
+    locales = CONFIG / "locales"
+    locales.mkdir(exist_ok=True)
+    base, at, variant = locale.partition("@")
+    target = locales / (base + ".UTF-8" + at + variant)
+    if not (target / "LC_IDENTIFICATION").is_file():
+        subprocess.run(["localedef", "--no-archive", "-i", locale, "-f", "UTF-8", str(target)], check=True)
+    # labwc imports these variables when it starts the next application.
+    env = CONFIG.parent / "labwc/environment.d/80-locale.env"
+    env.parent.mkdir(parents=True, exist_ok=True)
+    write(env, f"LOCPATH={locales}\nLANG={target.name}\nLC_ALL={target.name}\nLANGUAGE={locale}\n")
+    if os.environ.get("LABWC_PID"):
+        subprocess.run(["labwc", "--reconfigure"], check=True)
+    write(CONFIG / "locale", target.name)
+    preferences(language=lang)
     try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return
-    directory = preboot if prepare else Path(tempfile.mkdtemp(prefix="murshid-os-", dir=runtime))
-    page = directory / "welcome.html"
-    update(directory, "")
-    shutil.copyfile("/usr/share/murshid-os/welcome.html", directory / "welcome.next")
-    (directory / "welcome.next").replace(page)
-    if not prepare:
-        show(page)
+        companion("/settings", {"language": "tr" if base.startswith("tr_") else "en"}, "PATCH")
+    except (OSError, KeyError, ValueError, http.client.HTTPException):
+        pass
+
+
+def request(port, path, key=None, data=None, method="POST"):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=6)
     try:
-        refresh_label()
-        for attempt in range(3):
-            try:
-                url = login()
-            except (OSError, subprocess.TimeoutExpired):
-                url = None
-            if url:
-                # This script is private to the live user. No login URL on the command line.
-                update(directory, "location.replace(" + json.dumps(url) + ");")
-                break
-            update(directory, "retrying();")
-            time.sleep(3)
-        else:
-            update(directory, "failed();")
-            return
+        headers = {"Content-Type": "application/json"}
+        if key:
+            headers["X-Companion-Key"] = key
+        body = data if data is None or data == b"" else json.dumps(data)
+        conn.request("GET" if data is None else method, "/companion/" + path, body, headers)
+        response = conn.getresponse()
+        if response.status != 200:
+            raise OSError("Companion unavailable")
+        return json.loads(response.read())
     finally:
-        lock.close()
-        refresh_label()
-    # Remove the expired ticket. Going back to this page should not replay it.
-    time.sleep(65)
-    update(directory, "expired();")
-    if prepare:
-        (directory / "expired").touch()
+        conn.close()
+
+
+def companion(path, data=None, method="POST"):
+    folder = HOME / ".config/webbrain-companion"
+    settings = read(folder / "companion.json", {})
+    token = settings["panel_token"]
+    port = read(folder / "companion.runtime.json", {}).get("port") or settings.get("port") or 8327
+    info = request(port, "v1/info")
+    if not token or info.get("instance_id") != hashlib.sha256(token.encode()).hexdigest():
+        raise OSError("Companion identity mismatch")
+    result = request(port, "api" + path, token, data, method)
+    if path == "/state":
+        result["port"] = port
+    return result
+
+
+def open_pi_web():
+    subprocess.run(["murshid-os-focus"], check=False)
+    try:
+        # Only the desktop launcher can request this fixed, empty POST.
+        companion("/developer-ide/open", b"")
+    except (OSError, KeyError, ValueError, http.client.HTTPException):
+        # Respect a disabled IDE. Let the user manage it in Companion.
+        if companion("/state").get("developer_ide", {}).get("phase") != "starting":
+            companion("/panel", {})
+
+
+def local_info(s):
+    local = s["local"]
+    free = shutil.disk_usage(HOME).free
+    size = local.get("download_bytes", 0)
+    fits = local["plan"].get("fits", False)
+    if LIVE:
+        available = int(re.search(r"MemAvailable:\s+(\d+)", Path("/proc/meminfo").read_text())[1]) * 1024
+        free = min(free, available - local["plan"].get("need_bytes", 0))
+    return dict(name=local["model_name"], backend=local["plan"]["backend_label"],
+                phase=local["phase"], size=size, fits=fits, space=free > size + 512*1024**2,
+                progress=local.get("progress"), installed=bool((local.get("installed") or {}).get(local["format"])))
+
+
+def snapshot():
+    prefs = preferences()
+    state = dict(language=prefs.get("language", default_language()), keyboard=read(CONFIG / "keyboards.json", ["us"])[0],
+                 live=LIVE, install=INSTALL, models=[], remembered=prefs.get("remembered", ""),
+                 selected=prefs.get("selected", ""))
+    try:
+        s = companion("/state")
+        models = s.get("models") or []
+        local = s["local"]
+        if local["phase"] == "running" and local["model_id"] in models:
+            models = [local["model_id"]] + [m for m in models if m != local["model_id"]]
+        state.update(models=models, local=local_info(s))
+    except (OSError, KeyError, ValueError, http.client.HTTPException):
+        pass
+    return state
+
+
+def setup_profile(model, port):
+    # Never edit default or take over a user-created profile with the same name.
+    folder = HOME / ".hermes/profiles" / PROFILE
+    marker = folder / ".murshid-owned"
+    if not folder.exists():
+        folder.mkdir(parents=True)
+        marker.touch()
+    if not marker.is_file():
+        raise ValueError("Profile name conflict")
+    path = folder / "config.yaml"
+    config = (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
+    config["model"] = dict(provider="custom", default=model, base_url=f"http://127.0.0.1:{port}/v1",
+                           api_key="local", api_mode="chat_completions")
+    config.setdefault("gateway", {})["standalone"] = True
+    config.setdefault("webapp", {}).update(enabled=True, host="127.0.0.1", port=9121)
+    write(path, yaml.safe_dump(config))
+
+
+def launch(data):
+    mode = data["mode"]
+    if mode not in ("computer", "personal") or not LAUNCH.acquire(False):
+        raise ValueError("Busy")
+    try:
+        profile, port = "default", 9120
+        model = data.get("model")
+        if mode == "computer":
+            state = companion("/state")
+            if not model or model not in (state.get("models") or []):
+                raise ValueError("Model unavailable")
+            setup_profile(model, state["port"])
+            profile, port = PROFILE, 9121
+        result = subprocess.run(["hermes", "-p", profile, "webapp", "--no-open"],
+                                capture_output=True, text=True, stdin=subprocess.DEVNULL,
+                                timeout=240, check=True)
+        for line in result.stdout.splitlines():
+            if re.fullmatch(r"http://127\.0\.0\.1:" + str(port) + r"/webapp/launch#ticket=[\w-]+", line.strip()):
+                preferences(remembered=mode if data.get("remember") else "",
+                            **({"selected": model} if mode == "computer" else {}))
+                return {"launch": line.strip()}
+        raise ValueError("No launch link")
+    finally:
+        LAUNCH.release()
+
+
+def action(data):
+    name = data["action"]
+    if name == "state":
+        return snapshot()
+    if name == "language":
+        with LOCALE_LOCK:
+            language(data["value"])
+    elif name == "keyboard":
+        key = data["value"]
+        if key not in LAYOUTS:
+            raise ValueError("Unknown keyboard")
+        subprocess.run(["murshid-os-keyboard", key], check=True)
+    elif name in ("add", "compass", "local"):
+        companion("/panel?view=" + name, {})
+        if name in ("add", "compass"):
+            preferences(remembered="", selected="")
+    elif name == "download":
+        s = companion("/state")
+        local = local_info(s)
+        if local["installed"]:
+            companion("/local/start", {})
+        elif local["fits"] and local["space"]:
+            companion("/local/install", {"format": s["local"]["format"]})
+        else:
+            raise ValueError("Insufficient resources")
+        preferences(selected=s["local"]["model_id"], remembered="")
+    elif name == "cancel":
+        companion("/local/cancel", {})
+    elif name == "forget":
+        preferences(remembered="", selected="")
+    elif name == "hermes":
+        return launch(data)
+    elif name == "install" and INSTALL:
+        # Never interrupt an ongoing disk operation because a UI timer expired.
+        subprocess.run(["murshid-os-install"], check=True)
+    else:
+        raise ValueError("Unknown action")
+    return {}
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass
+
+    def send_body(self, body, mime="application/json", status=200):
+        self.send_response(status)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.headers.get("Host") != HOST:
+            return self.send_error(403)
+        if self.path == "/layouts":
+            return self.send_body(json.dumps(LAYOUTS).encode())
+        if self.path == "/languages":
+            return self.send_body(json.dumps(LANGS).encode())
+        files = {"/": ("welcome.html", "text/html; charset=utf-8"),
+                 "/hermes": ("welcome.html", "text/html; charset=utf-8"),
+                 "/app.js": ("app.js", "text/javascript"),
+                 "/messages.json": ("messages.json", "application/json"),
+                 "/style.css": ("style.css", "text/css"),
+                 "/fez.png": ("/usr/share/icons/hicolor/512x512/apps/murshid.png", "image/png")}
+        if self.path not in files:
+            return self.send_error(404)
+        filename, mime = files[self.path]
+        self.send_body((SHARE / filename).read_bytes(), mime)
+
+    def do_POST(self):
+        if (self.headers.get("Host") != HOST or self.path != "/api"
+                or self.headers.get("Origin") != "http://" + HOST
+                or not hmac.compare_digest(self.headers.get("X-Murshid", "").encode(), KEY.encode())):
+            return self.send_error(403)
+        try:
+            length = int(self.headers["Content-Length"])
+            if not 0 < length <= 4096:
+                raise ValueError()
+            value = action(json.loads(self.rfile.read(length)))
+        except (ValueError, TypeError, KeyError, OSError, subprocess.SubprocessError, yaml.YAMLError, http.client.HTTPException):
+            return self.send_body(b'{"error":true}', status=409)
+        self.send_body(json.dumps(value).encode())
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--pi-web"]:
+        open_pi_web()
+        sys.exit()
+    if len(sys.argv) > 1:
+        page = "hermes" if sys.argv[1] == "--hermes" else "welcome"
+        if page == "welcome":
+            subprocess.run(["murshid-os-focus"], check=False)
+        subprocess.Popen(["murshid-os-browser", "--profile-id=default", (RUNTIME / (page + ".html")).as_uri()],
+                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        sys.exit()
+    CONFIG.mkdir(parents=True, exist_ok=True)
+    LAYOUTS = json.loads(subprocess.check_output(["murshid-os-keyboard", "--list"]))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    HOST = "127.0.0.1:" + str(server.server_port)
+    for name, path in (("welcome", "/"), ("hermes", "/hermes")):
+        write(RUNTIME / (name + ".html"), f'<script>location.replace("http://{HOST}{path}#{KEY}")</script>')
+    subprocess.Popen(["murshid-os-desktop", (RUNTIME / "welcome.html").as_uri()])
+    server.serve_forever()

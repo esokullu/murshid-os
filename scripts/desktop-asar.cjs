@@ -36,8 +36,11 @@ async function main() {
       fs.cpSync(path.join(browser, dir), target, { recursive: true });
     }
     fs.writeFileSync(manifest, JSON.stringify(app, null, 2));
-    execFileSync('git', ['apply', path.join(root, 'browser/murshid-os.patch')], { cwd: temp });
-    for (const file of ['main', 'commands', 'companion', 'window', 'menu', 'profile-controller', 'ui/ui']) {
+    for (const patch of ['murshid-os.patch', 'network-settings.patch']) {
+      execFileSync('git', ['apply', path.join(root, 'browser', patch)], { cwd: temp });
+    }
+    for (const file of ['main', 'commands', 'companion', 'window', 'menu', 'profile-controller', 'ui/ui',
+                        'pages/pages', 'pages/preload']) {
       execFileSync(process.execPath, ['--check', path.join(temp, 'app', file + '.js')]);
     }
     await asar.createPackage(temp, dest);

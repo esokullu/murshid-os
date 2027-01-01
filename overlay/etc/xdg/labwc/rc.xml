@@ -7,9 +7,11 @@
   </theme>
   <keyboard>
     <default/>
+    <keybind key="W-space"><action name="Execute" command="murshid-os-keyboard --next"/></keybind>
     <!-- UTM reserves Ctrl+Option for pointing device capture. -->
     <keybind key="A-t"><action name="Execute" command="foot"/></keybind>
     <keybind key="A-h"><action name="Execute" command="murshid-os-hermes"/></keybind>
+    <keybind key="A-p"><action name="Execute" command="murshid-os-start --pi-web"/></keybind>
     <keybind key="C-A-t"><action name="Execute" command="foot"/></keybind>
     <keybind key="C-A-h"><action name="Execute" command="murshid-os-hermes"/></keybind>
     <keybind key="C-A-b"><action name="Execute" command="murshid-os-focus"/></keybind>

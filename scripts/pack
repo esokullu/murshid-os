@@ -4,7 +4,19 @@ cd /
 tar xf - --no-same-owner --warning=no-unknown-keyword
 if [ -L rootfs/etc/os-release ]; then unlink rootfs/etc/os-release; fi
 cp -a overlay/. rootfs/
-test -f rootfs/etc/systemd/system/sysinit.target.wants/murshid-os-prepare.service
+test -s rootfs/usr/share/murshid-os/messages.json
+test -s rootfs/usr/share/i18n/SUPPORTED
+test -s rootfs/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
+test -s rootfs/usr/share/fonts/truetype/noto/NotoSansArabic-Regular.ttf
+# Remove the former Hermes autostart when repacking a 0.1 root.
+rm -f rootfs/etc/systemd/system/sysinit.target.wants/murshid-os-prepare.service rootfs/etc/systemd/system/murshid-os-prepare.service
+if [ "$ARCH" = amd64 ]; then
+    test -x rootfs/usr/bin/calamares
+    test -x rootfs/usr/bin/unsquashfs
+    cp rootfs/usr/share/icons/hicolor/512x512/apps/murshid.png rootfs/etc/calamares/branding/murshid/
+    echo 'murshid-os ALL=(root) NOPASSWD: /usr/local/lib/murshid-os/installer ""' >rootfs/etc/sudoers.d/murshid-installer
+    chmod 440 rootfs/etc/sudoers.d/murshid-installer
+fi
 test -x rootfs/usr/local/bin/murshid-os-start
 test -s rootfs/usr/share/icons/hicolor/512x512/apps/murshid.png
 test -x rootfs/usr/local/bin/pi

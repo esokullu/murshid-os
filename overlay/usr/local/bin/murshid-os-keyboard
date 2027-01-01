@@ -1,0 +1,121 @@
+#!/usr/bin/python3
+"""labwc reloads its environment and rebuilds the XKB map on SIGHUP."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+base = Path.home() / ".config/murshid-os"
+path = base / "keyboards.json"
+
+
+def layouts():
+    result = {"us": "English (US)", "cn": "Chinese"}
+    for layout in ET.parse("/usr/share/X11/xkb/rules/evdev.xml").findall(".//layoutList/layout"):
+        name = layout.findtext("configItem/name")
+        result.setdefault(name, layout.findtext("configItem/description"))
+        for v in layout.findall("variantList/variant"):
+            key = name + ":" + v.findtext("configItem/name")
+            result.setdefault(key, v.findtext("configItem/description"))
+    result.update({"tr": "Türkçe Q", "tr:f": "Türkçe F",
+                   "de": "Deutsch", "fr": "Français", "es": "Español"})
+    return result
+
+
+def current():
+    if path.exists():
+        return json.loads(path.read_text())
+    if Path("/etc/murshid-installed").exists():
+        import shlex
+        config = Path("/etc/default/keyboard")
+        if config.exists():
+            values = {}
+            for line in config.read_text().splitlines():
+                key, _, value = line.partition("=")
+                if key in ("XKBLAYOUT", "XKBVARIANT"):
+                    values[key] = (shlex.split(value) or [""])[0].split(",")[0]
+            layout = (values.get("XKBLAYOUT", "us") + ":" + values.get("XKBVARIANT", "")).rstrip(":")
+            if layout in layouts():
+                return [layout]
+    return ["us"]
+
+
+def apply(key):
+    os.umask(0o077)
+    base.mkdir(exist_ok=True, parents=True)
+    with (base / "keyboard.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        order = current()
+        if key == "--init":
+            key = order[0]
+        if key == "--next":
+            order = order[1:] + order[:1]
+            key = order[0]
+        if key not in layouts():
+            raise SystemExit("Unknown keyboard")
+        order = [key] + [i for i in order if i != key]
+        layout, _, variant = key.partition(":")
+        env = base.parent / "labwc/environment.d/90-murshid.env"
+        env.parent.mkdir(exist_ok=True, parents=True)
+        tmp = env.with_suffix(".tmp")
+        tmp.write_text(f"XKB_DEFAULT_LAYOUT={layout}\nXKB_DEFAULT_VARIANT={variant}\n")
+        tmp.replace(env)
+        subprocess.run(["labwc", "--reconfigure"], check=True)
+        path.with_suffix(".tmp").write_text(json.dumps(order))
+        path.with_suffix(".tmp").replace(path)
+        subprocess.run(["pkill", "-RTMIN+9", "-u", str(os.getuid()), "-x", "waybar"])
+
+
+def choose():
+    import gi
+    gi.require_version("Gtk", "3.0")
+    from gi.repository import Gtk
+    names = layouts()
+    order = current()
+    prefs = base / "preferences.json"
+    lang = json.loads(prefs.read_text()).get("language") if prefs.exists() else None
+    locale = (lang or os.getenv("LANG", "en")).split(".")[0]
+    code = "zh-Hant" if locale in ("zh_HK", "zh_TW") else locale.split("_")[0]
+    messages = json.loads(Path("/usr/share/murshid-os/messages.json").read_text())
+    window = Gtk.Window(title=messages.get(code, messages["en"])["keyboard"])
+    window.set_default_size(390, 440)
+    window.set_border_width(14)
+    box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
+    search = Gtk.SearchEntry()
+    box.pack_start(search, False, False, 0)
+    scroll = Gtk.ScrolledWindow()
+    rows = Gtk.ListBox()
+    for key in dict.fromkeys(order + list(names)):
+        row = Gtk.ListBoxRow()
+        row.key = key
+        row.label = names[key] + "   ·   " + key
+        row.add(Gtk.Label(label=("✓ " if key == order[0] else "   ") + row.label, xalign=0, margin=6))
+        rows.add(row)
+    rows.set_filter_func(lambda r: search.get_text().lower() in r.label.lower())
+    search.connect("search-changed", lambda *_: rows.invalidate_filter())
+    rows.connect("row-activated", lambda _, r: (apply(r.key), window.destroy()))
+    scroll.add(rows)
+    box.pack_start(scroll, True, True, 0)
+    help_text = Gtk.Label(label="Super + Space   ·   " + " / ".join(order), wrap=True)
+    help_text.set_max_width_chars(45)
+    box.pack_start(help_text, False, False, 0)
+    window.add(box)
+    window.connect("destroy", Gtk.main_quit)
+    window.show_all()
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    arg = sys.argv[1] if len(sys.argv) > 1 else ""
+    if arg == "--list":
+        print(json.dumps(layouts()))
+    elif arg == "--status":
+        key = current()[0]
+        print({"us": "EN", "tr": "TR Q", "tr:f": "TR F"}.get(key, key.split(":")[0].upper()))
+    elif arg:
+        apply(arg)
+    else:
+        choose()

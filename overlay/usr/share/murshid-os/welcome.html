@@ -1,48 +1,60 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src file: 'unsafe-inline'">
-<meta name="referrer" content="no-referrer">
-<title>Opening Hermes</title>
-<style>
-*{box-sizing:border-box}
-:root{color-scheme:dark;font:15px Inter,sans-serif;color:#fff7f4;background:#100f1a}
-body{margin:0;min-height:100svh;display:grid;grid-template-rows:1fr auto;isolation:isolate;overflow-x:hidden}
-.sky{position:fixed;z-index:-2;inset:0;background:
- radial-gradient(ellipse 56% 42% at 50% 87%,#ffb679 0%,#de746d 22%,#8b526d 46%,transparent 87%),
- radial-gradient(ellipse 110% 100% at 50% 90%,#624774 0%,#302741 50%,#171526 83%,#13111e 100%)}
-.sky:after{content:"";position:absolute;inset:77% -20% -30%;border-radius:50% 50% 0 0 / 38% 38% 0 0;background:radial-gradient(ellipse 42% 56% at 50% 0%,#5c3949,transparent 90%),linear-gradient(#201a30,#100f19 52%);border-top:1px solid #ffd0a8;box-shadow:0 -4px 27px #ffb2846b}
-
-main{margin:auto;text-align:center;width:min(90%,580px);padding:42px 0 11vh}
-svg{display:block;margin:auto}
-h1{font-size:clamp(48px,7vw,78px);line-height:1.15;font-weight:550;letter-spacing:-.065em;margin:12px 0 26px}
-p{font-weight:450;font-size:17px;color:#fff4ed;line-height:1.55;margin:10px auto}
-#loading{display:inline-block;width:14px;height:14px;border:2px solid #ffcfaa5e;border-top-color:#ffcfaa;border-radius:50%;margin-right:9px;vertical-align:-2px;animation:spin 1.3s linear infinite}
-@keyframes spin{to{transform:rotate(360deg)}}
-@media(prefers-reduced-motion:reduce){#loading{animation:none}}
-footer{text-align:center;padding:26px;color:#e7dfec;font-size:13px}
-</style>
-<div class="sky"></div><main>
-<svg width="50" height="40" viewBox="0 0 50 40" fill="#ffcfaa" aria-hidden="true"><path d="M6 23a19 19 0 0 1 38 0z"/><rect x="1" y="26" width="48" height="3" rx="1.5"/><rect x="8" y="32" width="34" height="2" rx="1"/><rect x="17" y="37" width="16" height="1.5" rx=".75"/></svg>
-
-<h1>Murshid OS</h1>
-<p role="status"><span id="loading"></span><span id="message">Opening Hermes…</span></p>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Welcome · Murshid OS</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="icon" href="/fez.png">
+<body>
+<main>
+  <aside>
+    <header><img src="/fez.png" alt=""> Murshid OS</header>
+    <svg viewBox="0 0 480 800" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <defs>
+        <linearGradient id="sky" x2="0" y2="1">
+          <stop stop-color="#111330"/><stop offset=".36" stop-color="#454079"/>
+          <stop offset=".68" stop-color="#e78378"/><stop offset=".85" stop-color="#ffca87"/>
+        </linearGradient>
+        <pattern id="stars" width="163" height="157" patternUnits="userSpaceOnUse" fill="#fff6dc">
+          <circle cx="22" cy="49" r=".9"/><circle cx="93" cy="131" r=".5"/>
+          <circle cx="141" cy="23" r="1.2"/><circle cx="65" cy="82" r=".7"/>
+        </pattern>
+      </defs>
+      <path fill="url(#sky)" d="M0 0H480V800H0z"/>
+      <path fill="url(#stars)" opacity=".69" d="M0 0H480V460H0z"/>
+      <circle cx="228" cy="471" r="135" fill="#ffe3aa" opacity=".09"/>
+      <circle cx="228" cy="471" r="111" fill="#ffe3aa" opacity=".13"/>
+      <circle cx="228" cy="471" r="91" fill="#ffdfa0"/>
+      <path fill="#a45064" d="M0 435Q88 445 182 515T480 471V800H0"/>
+      <path fill="#673c64" d="M480 381Q378 414 271 523T0 551V800H480"/>
+      <path fill="#372952" d="M0 497C191 526 266 659 480 527V800H0"/>
+      <path fill="#221e3d" d="M480 555Q369 564 274 627T0 661V800H480"/>
+      <path fill="#15152c" d="M0 594Q112 632 216 693T480 699V800H0"/>
+      <path fill="#ffca87" d="M245 572Q119 589 246 612T238 679Q117 712 285 800H181Q65 716 222 674T236 618Q94 592 245 572"/>
+      <g fill="none" stroke="#342344" stroke-width="3" stroke-linecap="round">
+        <path d="M116 329q11 -2 17 6q1 -10 15 -14M166 295q8 -2 13 4q3 -8 12 -10M172 349q6 -1 10 4q3 -6 10 -8"/>
+      </g>
+    </svg>
+    <footer>Murshid OS 0.2.2 <span id="live"></span></footer>
+  </aside>
+  <section>
+    <nav>
+      <label><span data-t="language"></span><select id="language"></select></label>
+      <label><span data-t="keyboard"></span><select id="keyboard"></select></label>
+    </nav>
+    <article>
+      <h1 id="title">Murshid OS</h1>
+      <p id="intro"></p>
+      <fieldset id="models" hidden>
+        <legend></legend>
+        <div id="model-list"></div>
+      </fieldset>
+      <div id="choices"></div>
+      <p id="notice" role="status"></p>
+      <div id="links"></div>
+    </article>
+    <div id="base"><button data-action="install" id="install" hidden></button><button data-action="home" id="home" hidden></button></div>
+  </section>
 </main>
-<footer>Live session &nbsp; · &nbsp; Local files and tabs clear on shutdown.</footer>
-<script>
-const label=document.getElementById('message');
-function finish(text){ clearInterval(timer); document.getElementById('loading').remove(); label.textContent=text; }
-function retrying(){label.textContent='Waiting for the local Hermes gateway…'}
-function failed(){finish('Hermes could not start. Choose Hermes in the top bar to try again.')}
-function expired(){finish('Choose Hermes in the top bar to open a fresh session.')}
-function poll(){
-  const status=document.createElement('script');
-  status.src='status.js?t='+Date.now();
-  status.onload=status.onerror=()=>status.remove();
-  document.head.appendChild(status);
-}
-const timer=setInterval(poll,900);
-poll();
-</script>
-</html>
+<script src="/app.js"></script>
+</body></html>
