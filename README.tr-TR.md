@@ -1,4 +1,4 @@
-# Murshid OS 0.2.3
+# Murshid OS 0.2.4
 
 **Murshid masaüstüdür.** İlk sekmede karşılama sayfası açılır. Dili, klavyeyi ve yapay zekâ bağlantısını buradan seçebilir veya kurulumu atlayabilirsin.
 
@@ -6,8 +6,8 @@
 
 Bu depoda kaynaklar, yamalar ve [derleme betikleri](BUILD.md) bulunur. ISO ve UTM paketleri yerel derleme sırasında `output/` dizininde oluşturulur.
 
-- Intel ve AMD bilgisayarlar için `output/murshid-os-0.2.3-amd64.iso` hibrit bir USB kalıbıdır. USB’den başlatınca GRUB önce **Fast USB boot** seçeneğini dener. Donanım tanınmazsa yeniden başlatıp **Live session (Compatibility mode)** seçeneğini seçebilirsin. Fiziksel USB ve Secure Boot henüz sınanmadı.
-- Apple Silicon için `output/Murshid OS ARM64 Fast.utm` doğrudan çekirdekle açılır. Ayrı `output/murshid-os-0.2.3-arm64.iso` dosyası UEFI’li ARM64 sanal makineler içindir.
+- Intel ve AMD bilgisayarlar için `output/murshid-os-0.2.4-amd64.iso` hibrit bir USB kalıbıdır. USB’den başlatınca GRUB önce **Fast USB boot** seçeneğini dener. Donanım tanınmazsa yeniden başlatıp **Live session (Compatibility mode)** seçeneğini seçebilirsin. Fiziksel USB ve Secure Boot henüz sınanmadı.
+- Apple Silicon için `output/Murshid OS ARM64 Fast.utm` doğrudan çekirdekle açılır. Ayrı `output/murshid-os-0.2.4-arm64.iso` dosyası UEFI’li ARM64 sanal makineler içindir.
 
 ## USB’den deneme
 

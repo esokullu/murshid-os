@@ -1,4 +1,4 @@
-# Murshid OS 0.2.3
+# Murshid OS 0.2.4
 
 [Türkçe](README.tr-TR.md)
 
@@ -12,9 +12,9 @@ This repository contains the source, patches and [build instructions](BUILD.md) 
 
 | Target | Local build output | Boot method |
 | --- | --- | --- |
-| Intel or AMD PC | `output/murshid-os-0.2.3-amd64.iso` | Hybrid image for a bootable USB drive |
+| Intel or AMD PC | `output/murshid-os-0.2.4-amd64.iso` | Hybrid image for a bootable USB drive |
 | Apple Silicon Mac | `output/Murshid OS ARM64 Fast.utm` | Direct Linux kernel boot in UTM |
-| ARM64 virtual machine with UEFI | `output/murshid-os-0.2.3-arm64.iso` | Boot from the ISO as a virtual optical disc |
+| ARM64 virtual machine with UEFI | `output/murshid-os-0.2.4-arm64.iso` | Boot from the ISO as a virtual optical disc |
 
 ## Try it from a USB drive
 

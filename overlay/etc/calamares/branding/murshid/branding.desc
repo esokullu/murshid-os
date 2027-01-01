@@ -6,10 +6,10 @@ navigation: widget
 strings:
   productName: Murshid OS
   shortProductName: Murshid
-  version: '0.2.3'
-  shortVersion: '0.2.3'
-  versionedName: Murshid OS 0.2.3
-  shortVersionedName: Murshid OS 0.2.3
+  version: '0.2.4'
+  shortVersion: '0.2.4'
+  versionedName: Murshid OS 0.2.4
+  shortVersionedName: Murshid OS 0.2.4
   bootloaderEntryName: Murshid
 images:
   productIcon: murshid.png

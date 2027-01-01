@@ -58,6 +58,9 @@ def check_guest(stream, first, usb=None, capture=None, welcome_only=False):
     python3 - <<'PYTHON'
 import json, time, re, urllib.request, urllib.error
 from pathlib import Path
+manifest = json.loads(Path("/opt/Murshid/resources/extensions/webbrain/manifest.json").read_text())
+assert "offscreen" not in manifest["permissions"], "Native offscreen audio crashes the Linux browser"
+print("OK     WebBrain uses Murshid's offscreen bridge")
 session = Path(".config/Murshid/murshid-session.json")
 bootstrap = Path("/run/user/1000/welcome.html")
 for _ in range(180):

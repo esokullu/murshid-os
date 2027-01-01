@@ -7,7 +7,7 @@ if [[ -e "$destination/Murshid OS ARM64 Fast.utm" ]]; then
     echo 'Existing Murshid OS ARM64 Fast.utm left untouched. Select another output folder.' >&2
     exit 1
 fi
-iso=murshid-os-0.2.3-arm64.iso
+iso=murshid-os-0.2.4-arm64.iso
 (cd output && grep -E "^[0-9a-f]{64}  murshid-os-0[.]2[.]3-arm64[.]iso$" SHA256SUMS-arm64 | shasum -a 256 -c -)
 base=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
 mkdir -p .work

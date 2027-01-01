@@ -8,7 +8,7 @@ case "$arch" in
     amd64) sums=SHA256SUMS ;;
     *) echo "ARCH must be amd64 or arm64" >&2; exit 2 ;;
 esac
-image="murshid-os-0.2.3-$arch.iso"
+image="murshid-os-0.2.4-$arch.iso"
 log=".work/pack-$arch.log"
 mkdir -p .work output
 # Full builds already installed this binary in the guest. Retained packers

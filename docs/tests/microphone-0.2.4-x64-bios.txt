@@ -1,0 +1,19 @@
+a06625039d080c5775acf22bfddb8ac939b947c7ec09cad6f2195eb971814524  murshid-os-0.2.4-amd64.iso
+QEMU x86-64, network disabled, temporary profile, simulated microphone.
+Boot 1 · guest agent ready after 27.9s
+OK     Fast USB initramfs, bios firmware, /dev/sda mounted read-only
+OK     WebBrain uses Murshid's offscreen bridge
+OK     Welcome on live USB
+open from WebBrain toolbar True
+click 640.0461730957031 648.2149963378906
+wb-dictation-bar is-recording ['TinyASR · listening…', 'Stop', 'Cancel']
+tab count 1
+cancel hidden
+click 640.046875 632.5
+wb-dictation-bar is-recording ['TinyASR · listening…', 'Stop', 'Cancel']
+tab count 1
+cancel hidden
+
+PASS   Mic starts and cancels twice in original tab
+Verified guest after 186.1s in software emulation
+PASS   Offline USB cold boot (bios)

@@ -4,6 +4,17 @@ cd /
 tar xf - --no-same-owner --warning=no-unknown-keyword
 if [ -L rootfs/etc/os-release ]; then unlink rootfs/etc/os-release; fi
 cp -a overlay/. rootfs/
+# On Linux, Electron 45 traps before the media permission handler when the
+# native extension offscreen document requests audio. Leave chrome.offscreen
+# to Murshid's existing BrowserWindow bridge (app/crx/preload-pre.js).
+# Apply this only to the bundled WebBrain copy, including repacked images.
+manifest=rootfs/opt/Murshid/resources/extensions/webbrain/manifest.json
+test -s "$manifest"
+sed -i '/^[[:space:]]*"offscreen",[[:space:]]*$/d' "$manifest"
+if grep -q '"offscreen"' "$manifest"; then
+    echo 'Unexpected WebBrain manifest format. Check the offscreen bridge.' >&2
+    exit 1
+fi
 test -s rootfs/usr/share/murshid-os/messages.json
 test -s rootfs/usr/share/i18n/SUPPORTED
 test -s rootfs/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc
