@@ -1,5 +1,6 @@
 #!/usr/bin/python3
 """User-session welcome service. Never forward arbitrary URLs or commands."""
+import fcntl
 import hashlib
 import hmac
 import http.client
@@ -12,6 +13,7 @@ import secrets
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import yaml
 
@@ -56,9 +58,9 @@ def read(path, default=None):
 
 
 def write(path, value):
-    tmp = path.with_suffix(".next")
-    tmp.write_text(value)
-    tmp.replace(path)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as tmp:
+        tmp.write(value)
+    Path(tmp.name).replace(path)
 
 
 def preferences(**changes):
@@ -165,8 +167,81 @@ def snapshot():
     return state
 
 
+def migrate_profile():
+    # Hermes 1.1.2 multiplexes named profiles by default. Remove only the
+    # standalone override and listener that the old OS launcher installed.
+    folder = HOME / ".hermes/profiles" / PROFILE
+    path = folder / "config.yaml"
+    if not (folder / ".murshid-owned").is_file() or not path.is_file():
+        return
+    config = yaml.safe_load(path.read_text())
+    if not isinstance(config, dict):
+        return
+    gateway, webapp = config.get("gateway"), config.get("webapp")
+    legacy = {"enabled": True, "host": "127.0.0.1", "port": 9121}
+    if not isinstance(gateway, dict) or gateway.get("standalone") is not True:
+        return
+    if not isinstance(webapp, dict) or not legacy.items() <= webapp.items():
+        return
+    del gateway["standalone"]
+    for key in legacy:
+        del webapp[key]
+    for section in ("gateway", "webapp"):
+        if not config[section]:
+            del config[section]
+    write(path, yaml.safe_dump(config))
+
+
+def sync_default_model(route):
+    # The multiplex gateway creates agents from default, even when the active
+    # Webapp tab is murshid-computer. Only manage a previously blank default.
+    root = HOME / ".hermes"
+    path, marker = root / "config.yaml", root / ".murshid-model.json"
+    env = root / ".env"
+    if route is None and not marker.is_file():
+        return
+    if any(p.is_symlink() for p in (path, marker, env)):
+        return
+    with (root / "config.yaml.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            raw = path.read_text() if path.exists() else ""
+            config = yaml.safe_load(raw)
+            previous = read(marker)
+        except (ValueError, yaml.YAMLError):
+            return
+        if config is None:
+            config = {}
+        if not isinstance(config, dict):
+            return
+        if marker.exists():
+            if not isinstance(previous, dict) or config.get("model") != previous:
+                marker.unlink()
+                return
+        elif "model" in config:
+            return
+        if route is None:
+            del config["model"]
+            write(path, yaml.safe_dump(config, sort_keys=False))
+            marker.unlink()
+            return
+        if previous == route:
+            return
+        if (root / "auth.json").exists() or any(k in config for k in (
+                "providers", "custom_providers", "provider", "base_url", "api_key", "api_base")):
+            return
+        if env.exists() and any(line.strip() and not line.lstrip().startswith("#")
+                                for line in env.read_text().splitlines()):
+            return
+        config["model"] = route
+        write(path, yaml.safe_dump(config, sort_keys=False))
+        write(marker, json.dumps(route))
+
+
 def setup_profile(model, port):
-    # Never edit default or take over a user-created profile with the same name.
+    if type(port) is not int or not 1 <= port <= 65535:
+        raise ValueError("Invalid Companion port")
+    # Never take over a user-created profile with the same name.
     folder = HOME / ".hermes/profiles" / PROFILE
     marker = folder / ".murshid-owned"
     if not folder.exists():
@@ -178,9 +253,8 @@ def setup_profile(model, port):
     config = (yaml.safe_load(path.read_text()) or {}) if path.exists() else {}
     config["model"] = dict(provider="custom", default=model, base_url=f"http://127.0.0.1:{port}/v1",
                            api_key="local", api_mode="chat_completions")
-    config.setdefault("gateway", {})["standalone"] = True
-    config.setdefault("webapp", {}).update(enabled=True, host="127.0.0.1", port=9121)
     write(path, yaml.safe_dump(config))
+    sync_default_model(config["model"])
 
 
 def launch(data):
@@ -188,19 +262,24 @@ def launch(data):
     if mode not in ("computer", "personal") or not LAUNCH.acquire(False):
         raise ValueError("Busy")
     try:
-        profile, port = "default", 9120
+        profile = "default"
         model = data.get("model")
         if mode == "computer":
             state = companion("/state")
             if not model or model not in (state.get("models") or []):
                 raise ValueError("Model unavailable")
             setup_profile(model, state["port"])
-            profile, port = PROFILE, 9121
+            profile = PROFILE
+        else:
+            sync_default_model(None)
         result = subprocess.run(["hermes", "-p", profile, "webapp", "--no-open"],
                                 capture_output=True, text=True, stdin=subprocess.DEVNULL,
                                 timeout=240, check=True)
+        # The shared gateway targets a named profile in the launch fragment.
+        # Accept only the selected profile, never an arbitrary redirect/query.
+        suffix = f"&query=%3Fprofile%3D{PROFILE}" if mode == "computer" else ""
         for line in result.stdout.splitlines():
-            if re.fullmatch(r"http://127\.0\.0\.1:" + str(port) + r"/webapp/launch#ticket=[\w-]+", line.strip()):
+            if re.fullmatch(r"http://127\.0\.0\.1:9120/webapp/launch#ticket=[\w-]+" + re.escape(suffix), line.strip()):
                 preferences(remembered=mode if data.get("remember") else "",
                             **({"selected": model} if mode == "computer" else {}))
                 return {"launch": line.strip()}
@@ -213,6 +292,9 @@ def action(data):
     name = data["action"]
     if name == "state":
         return snapshot()
+    if name == "shortcuts":
+        subprocess.Popen(["murshid-os-shortcuts"], start_new_session=True)
+        return {}
     if name == "language":
         with LOCALE_LOCK:
             language(data["value"])
@@ -308,6 +390,11 @@ if __name__ == "__main__":
                          stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         sys.exit()
     CONFIG.mkdir(parents=True, exist_ok=True)
+    try:
+        migrate_profile()
+    except (OSError, ValueError, yaml.YAMLError):
+        # A damaged Hermes profile must never prevent the desktop from loading.
+        print("Could not migrate the computer profile", file=sys.stderr)
     LAYOUTS = json.loads(subprocess.check_output(["murshid-os-keyboard", "--list"]))
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     HOST = "127.0.0.1:" + str(server.server_port)

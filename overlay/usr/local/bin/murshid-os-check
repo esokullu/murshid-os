@@ -36,12 +36,13 @@ case "$panel" in
     *) fail 'Companion Pi Web settings' ;;
 esac
 assert 'Installed Hermes renderer' test -r /opt/hermes/apps/desktop/dist-webapp/index.html
+assert 'File manager' command -v thunar
+assert 'Directory detection' test "$(xdg-mime query filetype "$HOME")" = inode/directory
+assert 'Directory handler' test -n "$(xdg-mime query default inode/directory)"
 assert 'Pi CLI on PATH' command -v pi
 assert 'Pi Web on PATH' command -v pi-web
 assert 'Bundled Pi runtime' test "${XDG_DATA_HOME:-$HOME/.local/share}/webbrain-companion/runtimes/developer-ide" -ef /opt/murshid-os/developer-ide
 assert 'Bubblewrap namespace' bwrap --ro-bind / / --unshare-net --die-with-parent /usr/bin/true
 if [ "${1:-}" = --webapp ]; then
-    port=9120
-    if [ "${2:-}" = computer ]; then port=9121; fi
-    assert 'Hermes on loopback' curl -fsS --max-time 10 "http://127.0.0.1:$port/"
+    assert 'Hermes on loopback' curl -fsS --max-time 10 http://127.0.0.1:9120/
 fi

@@ -27,6 +27,10 @@ button:disabled{cursor:wait;opacity:.6}
 button:focus-visible,select:focus-visible{outline:3px solid #9a5235;outline-offset:3px}
 #base{margin-top:32px;justify-content:space-between}
 #links button,#base button{font-size:14px;font-weight:600;color:#883d2b;padding:6px 0;text-decoration:underline;text-underline-offset:4px}
+#base #shortcuts:not([hidden]){display:flex;align-items:center;gap:14px;border:1px solid #d9cdbf;border-radius:10px;padding:11px 14px;background:#f3ede3;text-decoration:none;color:#413654;text-align:start}
+#base #shortcuts:hover{background:#efe3d6;border-color:#b29381}
+#shortcuts [dir]{white-space:nowrap;color:#786958;font-size:12px}
+#shortcuts kbd{font:600 12px Inter,system-ui,sans-serif;background:#fffcf7;border:1px solid #d2c5b5;border-bottom-width:2px;border-radius:5px;padding:3px 6px;color:#483a52}
 #notice{font-size:14px;color:#823c30;margin:14px 0 8px;white-space:pre-line}
 #models{border:0;margin:0 0 18px;padding:0;min-width:0}
 #models legend{padding:0;margin-bottom:8px;font-size:14px;font-weight:650}

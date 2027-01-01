@@ -33,6 +33,9 @@ waybar
 foot
 xwayland
 xdg-utils
+file
+libglib2.0-bin
+thunar
 xdg-user-dirs
 xdg-desktop-portal-gtk
 desktop-file-utils

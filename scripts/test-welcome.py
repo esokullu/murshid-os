@@ -24,6 +24,9 @@ class Welcome(unittest.TestCase):
         service.HOME = Path(home.name)
         service.CONFIG = service.HOME / "prefs"
         service.CONFIG.mkdir()
+        disk = patch.object(service.shutil, "disk_usage")
+        disk.start().return_value.free = 8 * 2**30
+        self.addCleanup(disk.stop)
         service.SHARE = ROOT / "share/murshid-os"
         service.INSTALL = False
         service.LIVE = False
@@ -46,6 +49,11 @@ class Welcome(unittest.TestCase):
             api.side_effect = [OSError(), {"developer_ide":{"phase":"off"}}, {}]
             service.open_pi_web()
             api.assert_called_with("/panel", {})
+
+    def test_shortcuts_use_only_the_desktop_helper(self):
+        with patch.object(service.subprocess, "Popen") as launch:
+            service.action({"action":"shortcuts", "value":"ignored"})
+            launch.assert_called_once_with(["murshid-os-shortcuts"], start_new_session=True)
 
     def test_only_authenticated_same_origin(self):
         server = service.ThreadingHTTPServer(("127.0.0.1", 0), service.Handler)
@@ -73,22 +81,94 @@ class Welcome(unittest.TestCase):
 
     def test_profile_isolation(self):
         with patch.object(service, "companion", return_value=self.state), patch.object(service.subprocess, "run") as run:
-            run.return_value.stdout = "http://127.0.0.1:9121/webapp/launch#ticket=one_use"
-            service.launch({"mode":"computer","model":"compass","remember":True})
+            ticket = "http://127.0.0.1:9120/webapp/launch#ticket=one_use"
+            computer = ticket + "&query=%3Fprofile%3Dmurshid-computer"
+            run.return_value.stdout = computer
+            result = service.launch({"mode":"computer","model":"compass","remember":True})
+            self.assertEqual(result["launch"], computer)
+            self.assertEqual(run.call_args.args[0][2], "murshid-computer")
             self.assertEqual(service.preferences()["remembered"], "computer")
             profile = service.HOME / ".hermes/profiles/murshid-computer/config.yaml"
-            model = service.yaml.safe_load(profile.read_text())["model"]
+            config = service.yaml.safe_load(profile.read_text())
+            self.assertNotIn("gateway", config)
+            self.assertNotIn("webapp", config)
+            model = config["model"]
             self.assertEqual(model["base_url"], "http://127.0.0.1:4321/v1")
             self.assertEqual(model["default"], "compass")
             self.assertNotIn("sensitive", profile.read_text())
-            self.assertFalse((service.HOME / ".hermes/config.yaml").exists())
+            default = service.HOME / ".hermes/config.yaml"
+            self.assertEqual(service.yaml.safe_load(default.read_text()), {"model":model})
+            self.assertEqual(model["api_key"], "local")
+            self.assertNotIn("sensitive", default.read_text())
             with self.assertRaises(ValueError):
                 service.launch({"mode":"computer","model":"removed"})
-            run.return_value.stdout = "http://127.0.0.1:9120/webapp/launch#ticket=one_use"
+            for url in (ticket, computer.replace("9120", "9121"), computer + "&redirect=external",
+                        computer.replace("murshid-computer", "other")):
+                run.return_value.stdout = url
+                with self.assertRaises(ValueError):
+                    service.launch({"mode":"computer","model":"compass"})
+            run.return_value.stdout = ticket
             service.launch({"mode":"personal"})
+            self.assertNotIn("model", service.yaml.safe_load(default.read_text()))
+            self.assertFalse((default.parent / ".murshid-model.json").exists())
             self.assertEqual(run.call_args.args[0][2], "default")
             self.assertEqual(service.preferences()["remembered"], "")
             self.assertNotIn("one_use", str(service.preferences()))
+
+    def test_default_model_follows_computer_until_edited(self):
+        root = service.HOME / ".hermes"
+        root.mkdir()
+        path = root / "config.yaml"
+        path.write_text("webapp: {enabled: true}\n")
+        (root / ".env").write_text("# Add your own keys here\n")
+        service.setup_profile("compass", 8327)
+        service.setup_profile("bonsai", 4321)
+        config = service.yaml.safe_load(path.read_text())
+        self.assertTrue(config["webapp"]["enabled"])
+        self.assertEqual(config["model"]["default"], "bonsai")
+        self.assertEqual(config["model"]["base_url"], "http://127.0.0.1:4321/v1")
+        config["model"]["default"] = "mine"
+        path.write_text(service.yaml.safe_dump(config))
+        service.setup_profile("other", 8327)
+        service.sync_default_model(None)
+        self.assertEqual(service.yaml.safe_load(path.read_text()), config)
+        self.assertFalse((root / ".murshid-model.json").exists())
+
+    def test_skip_personal_or_invalid_default(self):
+        root = service.HOME / ".hermes"
+        root.mkdir()
+        for name, value in (("config.yaml", "model: {provider: mine}"),
+                            ("config.yaml", "providers: {mine: {}}"),
+                            ("config.yaml", "bad: ["),
+                            ("auth.json", "{}"), (".env", "MY_KEY=demo")):
+            with self.subTest(name=name, value=value):
+                path = root / name
+                path.write_text(value)
+                service.setup_profile("compass", 8327)
+                service.sync_default_model(None)
+                self.assertEqual(path.read_text(), value)
+                self.assertFalse((root / ".murshid-model.json").exists())
+                path.unlink()
+                self.assertFalse((root / "config.yaml").exists())
+
+    def test_migrate_only_owned_legacy_listener(self):
+        folder = service.HOME / ".hermes/profiles/murshid-computer"
+        folder.mkdir(parents=True)
+        path = folder / "config.yaml"
+        cfg = dict(gateway={"standalone":True, "extra":1}, model={"default":"compass"},
+                   webapp={"host":"127.0.0.1","port":9121,"enabled":True,"other":"keep"})
+        path.write_text(service.yaml.safe_dump(cfg))
+        service.migrate_profile()
+        self.assertEqual(service.yaml.safe_load(path.read_text()), cfg)
+        (folder / ".murshid-owned").touch()
+        service.migrate_profile()
+        service.migrate_profile()
+        self.assertEqual(service.yaml.safe_load(path.read_text()),
+                         dict(model=cfg["model"], gateway={"extra":1}, webapp={"other":"keep"}))
+        cfg["webapp"]["port"] = 9444
+        path.write_text(service.yaml.safe_dump(cfg))
+        service.migrate_profile()
+        self.assertEqual(service.yaml.safe_load(path.read_text()), cfg)
 
     def test_no_silent_takeover_or_install(self):
         (service.HOME / ".hermes/profiles/murshid-computer").mkdir(parents=True)
@@ -132,6 +212,13 @@ class Welcome(unittest.TestCase):
                 service.action({"action":"download"})
             service.action({"action":"cancel"})
             api.assert_called_with("/local/cancel", {})
+
+    def test_low_disk_space(self):
+        self.state["local"].update(phase="idle", installed={}, download_bytes=8 * 2**30)
+        with patch.object(service, "companion", return_value=self.state) as api:
+            with self.assertRaises(ValueError):
+                service.action({"action":"download"})
+            api.assert_called_once_with("/state")
 
     def test_locale_sources_and_script_variants(self):
         path = service.HOME / "SUPPORTED"

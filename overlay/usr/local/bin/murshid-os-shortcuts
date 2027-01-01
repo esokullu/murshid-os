@@ -1,0 +1,129 @@
+#!/usr/bin/python3
+"""Show the desktop guide, or one non-focusing Waybar hint per action."""
+import fcntl
+import json
+import os
+from pathlib import Path
+import sys
+
+CONFIG = Path.home() / ".config/murshid-os"
+KEYS = {
+    "Hermes": "Alt H", "Pi Web": "Alt P", "terminal": "Alt T", "files": "Super E",
+    "layout": "Super Space", "windows": "Alt Tab", "desktop": "Ctrl Alt B",
+}
+
+CSS = b"""
+#guide { background-color: rgba(16, 14, 32, .39); }
+#tip { background-color: transparent; }
+#card { background: rgba(29, 27, 46, .97); border: 1px solid #524963;
+        border-radius: 18px; padding: 17px 24px; color: #f8f4ee; }
+#tip #card { padding: 12px 20px; border-radius: 13px; }
+#card label { font: 14px Inter, sans-serif; color: #f8f4ee; }
+#card #heading { font-size: 18px; font-weight: bold; color: #ffcaab; }
+#card #key { font-size: 13px; font-weight: bold; padding: 4px 9px; color: #fff5e9;
+             background: #403952; border: 1px solid #625674; border-bottom-width: 3px;
+             border-radius: 6px; }
+#card separator { background-color: #4a425c; min-height: 1px; }
+#card button { background: transparent; border: 1px solid #665a78; border-radius: 7px;
+               padding: 4px 8px; box-shadow: none; text-shadow: none; }
+#card button:hover { background: #514565; }
+"""
+
+
+def language():
+    try:
+        locale = json.loads((CONFIG / "preferences.json").read_text()).get("language")
+    except (OSError, ValueError):
+        locale = None
+    locale = locale or os.environ.get("LANG", "en").split(".")[0]
+    return "zh-Hant" if locale in ("zh_TW", "zh_HK", "zh_MO") else locale.split("_")[0].split("@")[0]
+
+
+def main(tip):
+    marker = CONFIG / "tips" / (tip or "guide")
+    if tip and marker.exists():
+        return
+    # Keep repeated clicks from stacking guides or overwriting a visible tip.
+    runtime = Path(os.environ["XDG_RUNTIME_DIR"])
+    lock = (runtime / ("murshid-tip.lock" if tip else "murshid-guide.lock")).open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return
+
+    import gi
+    gi.require_version("Gtk", "3.0")
+    gi.require_version("Gdk", "3.0")
+    gi.require_version("GtkLayerShell", "0.1")
+    from gi.repository import Gdk, GLib, Gtk, GtkLayerShell as Layer
+
+    catalog = json.loads(Path("/usr/share/murshid-os/messages.json").read_text())
+    lang = language()
+    t = catalog.get(lang, catalog["en"])
+    rtl = lang in ("ar", "fa", "he")
+    Gtk.Widget.set_default_direction(Gtk.TextDirection.RTL if rtl else Gtk.TextDirection.LTR)
+    win = Gtk.Window(name="tip" if tip else "guide")
+    win.set_visual(win.get_screen().get_rgba_visual())
+    Layer.init_for_window(win)
+    Layer.set_namespace(win, "murshid-shortcuts")
+    Layer.set_layer(win, Layer.Layer.OVERLAY)
+    Layer.set_exclusive_zone(win, -1)
+    css = Gtk.CssProvider()
+    css.load_from_data(CSS)
+    Gtk.StyleContext.add_provider_for_screen(win.get_screen(), css, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
+    card = Gtk.Box(name="card", orientation=Gtk.Orientation.VERTICAL, spacing=12,
+                   halign=Gtk.Align.CENTER, valign=Gtk.Align.CENTER)
+    win.add(card)
+    if tip:
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.NONE)
+        Layer.set_anchor(win, Layer.Edge.BOTTOM, True)
+        Layer.set_margin(win, Layer.Edge.BOTTOM, 34)
+        win.connect("realize", lambda w: w.get_window().set_pass_through(True))
+        GLib.timeout_add(3400, win.destroy)
+    else:
+        Layer.set_keyboard_mode(win, Layer.KeyboardMode.EXCLUSIVE)
+        for edge in (Layer.Edge.TOP, Layer.Edge.BOTTOM, Layer.Edge.LEFT, Layer.Edge.RIGHT):
+            Layer.set_anchor(win, edge, True)
+        win.add_events(Gdk.EventMask.BUTTON_PRESS_MASK)
+        def outside(_, event):
+            a = card.get_allocation()
+            if not (a.x <= event.x < a.x + a.width and a.y <= event.y < a.y + a.height):
+                win.destroy()
+        win.connect("button-press-event", outside)
+        win.connect("key-press-event", lambda w, e: w.destroy() if e.keyval == Gdk.KEY_Escape else False)
+        header = Gtk.Box(spacing=20)
+        title = Gtk.Label(name="heading", label=t["shortcuts"], xalign=1 if rtl else 0,
+                          wrap=True, max_width_chars=28)
+        header.pack_start(title, True, True, 0)
+        close = Gtk.Button(label="Esc  ×")
+        close.connect("clicked", lambda *_: win.destroy())
+        header.add(close)
+        card.add(header)
+        card.add(Gtk.Separator())
+
+    for action in ([tip] if tip else KEYS):
+        row = Gtk.Box(spacing=24)
+        label = Gtk.Label(label=t.get(action, action), xalign=1 if rtl else 0, wrap=True,
+                          max_width_chars=27, width_chars=-1 if tip else 21)
+        row.pack_start(label, True, True, 0)
+        caps = Gtk.Box(spacing=5)
+        caps.set_direction(Gtk.TextDirection.LTR)
+        for key in KEYS[action].split():
+            caps.add(Gtk.Label(name="key", label=key))
+        row.add(caps)
+        card.add(row)
+    win.connect("destroy", Gtk.main_quit)
+    win.show_all()
+    if tip:
+        marker.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        marker.touch(mode=0o600)
+    Gtk.main()
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        main(None)
+    elif len(sys.argv) == 3 and sys.argv[1] == "--tip" and sys.argv[2] in KEYS:
+        main(sys.argv[2])
+    else:
+        sys.exit(2)

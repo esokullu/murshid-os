@@ -1,4 +1,4 @@
-# Murshid OS 0.2.2 derleme ve sınama
+# Murshid OS 0.2.3 derleme ve sınama
 
 ## Yerel çıktılar ve isteğe bağlı test makineleri
 
@@ -6,10 +6,10 @@
 | --- | --- |
 | `output/Murshid OS ARM64 Fast.utm` | Apple Silicon’da çekirdek ve küçük bir initramfs ile doğrudan açılış. Tek salt okunur VirtIO aygıtında SquashFS. |
 | `output/Murshid OS ARM64.utm` | İsteğe bağlı ARM64 UEFI test makinesi. VirtIO SCSI optik sürücü. |
-| `output/murshid-os-0.2.2-arm64.iso` | Debian 13 arm64, GRUB ve UEFI için `BOOTAA64.EFI`. |
+| `output/murshid-os-0.2.3-arm64.iso` | Debian 13 arm64, GRUB ve UEFI için `BOOTAA64.EFI`. |
 | `output/SHA256SUMS-arm64`, `output/packages-arm64.tsv` | ARM64 kalıbının özeti ve Debian paket listesi. |
 | `output/Murshid OS.utm` | İsteğe bağlı x64 BIOS test makinesi. IDE optik sürücü. |
-| `output/murshid-os-0.2.2-amd64.iso` | Debian 13 amd64, GRUB, Linux 6.12, Fast USB ve Debian live-boot uyumluluk yolu. |
+| `output/murshid-os-0.2.3-amd64.iso` | Debian 13 amd64, GRUB, Linux 6.12, Fast USB ve Debian live-boot uyumluluk yolu. |
 | `output/SHA256SUMS` | ISO için SHA-256 özeti. |
 | `output/packages-amd64.tsv` | Debian paketleri ve sürümleri. Hermes ve Companion ayrı eklenir. |
 
@@ -128,7 +128,7 @@ python3 /tmp/test-live.py /murshid-os.iso --usb both
 
 `KEEP_BUILD=1` ile konteynerleri koruyup bildirilen ARCH ve PACKER değerleriyle `scripts/refresh-image` çalıştırabilirsin. Bu komut Companion’ı yeniden derler. Tam derlemede `build.sh`, aynı adımı daha önce tamamladığından `--from-guest` ile hazır dosyayı kullanır. İki yolda da Murshid’in yedek kopyası ve `/usr/local/bin/webbrain-companion` aynı dosyaya bağlıdır. Silinen dosyalar, Linux paketleri veya Hermes sürümü değişince tam derleme gerekir. Normal derleme kendi konteynerlerini durdurup kaldırır.
 
-[make-utm.py](scripts/make-utm.py) yeni bir paket oluşturur. Mevcut VM’nin üstüne yazmaz. ISO’yu güncellemek için önce VM’yi tamamen kapat. Paket içindeki `Data/murshid-os-0.2.2-amd64.iso` dosyasını yeni kalıpla değiştir. Kaydedilmiş oturumu geri yüklemek eski durumu korur.
+[make-utm.py](scripts/make-utm.py) yeni bir paket oluşturur. Mevcut VM’nin üstüne yazmaz. ISO’yu güncellemek için önce VM’yi tamamen kapat. Paket içindeki `Data/murshid-os-0.2.3-amd64.iso` dosyasını yeni kalıpla değiştir. Kaydedilmiş oturumu geri yüklemek eski durumu korur.
 
 ## Çalışan sistemde kontrol
 
@@ -139,6 +139,16 @@ ARCH=arm64 DIRECT=1 scripts/check-utm
 ARCH=arm64 scripts/check-utm
 ARCH=amd64 scripts/check-utm
 ```
+
+## 0.2.3 kısayol rehberi, ortak Hermes oturumu ve dosya yöneticisi
+
+`python3 scripts/test-shortcuts.py` rehberdeki tuşları labwc ve Waybar ayarlarıyla karşılaştırır. `python3 scripts/test-welcome.py` ile `node scripts/test-welcome.cjs` karşılama sayfasındaki düğmeyi ve Hermes profil seçimini sınar.
+
+Masaüstünde **Kısayolları öğren** kartına tıkla. Esc ile kapatıp Super+K ile tekrar aç. Üst çubuktan ilk kez terminal açtığında Alt+T ipucu kısa süre görünmeli ve imleç terminalde kalmalı. İkinci denemede ipucu görünmemeli. Görülen ipuçları kullanıcıya özel `~/.config/murshid-os/tips/` dizininde tutulur. Canlı oturum kapanınca bu kayıtlar da silinir.
+
+Hermes Webapp için her iki giriş de 127.0.0.1 üzerinde 9120 bağlantı noktasını kullanır. Bilgisayar profiliyle açıp başka bir ajanın sohbetine aynı sekmede geç. Pi Web'de bir proje klasörünü dosya yöneticisinde aç. Thunar doğru klasörü göstermeli. Super + E ev dizinini açar. Eski bir kalıbı yeniden paketlerken de `packages.list` içindeki `file`, `libglib2.0-bin` ve `thunar` paketlerini önce kök sisteme kur.
+
+[0.2.3 sanal USB testi](docs/tests/shortcuts-0.2.3-x64-bios.txt) ağ bağlantısı olmayan x86-64 QEMU makinesinde BIOS ile geçti. Waybar dosya düğmesi, boşluk içeren bir dizinle `xdg-open`, terminali küçültüp geri getirme ve Pi Web açılışı sınandı. Bu test fiziksel USB veya UEFI açılışını kapsamıyor.
 
 ## 0.2.2 masaüstü ve model seçimi
 

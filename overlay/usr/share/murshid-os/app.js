@@ -104,6 +104,7 @@ function render() {
   $('language').value = s.language;
   $('keyboard').value = s.keyboard;
   $('live').textContent = s.live ? t.live : '';
+  $('shortcuts').hidden = view !== 'welcome' && view !== 'ready';
   $('install').hidden = !s.install || view !== 'welcome';
   $('install').textContent = t.install;
   $('home').hidden = view === 'welcome';

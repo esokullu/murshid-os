@@ -192,10 +192,11 @@ else:
     raise SystemExit("The logo did not open a second Welcome tab")
 print("OK     Logo opens Welcome in a new tab and preserves the first tab")
 PYTHON
-    click_bar 330
+    # First window button follows the Files and Terminal launchers.
+    click_bar 365
     timeout 10 wlrctl toplevel waitfor app_id:foot state:active
     kill -0 "$terminal"
-    click_bar 330
+    click_bar 365
     timeout 10 wlrctl toplevel waitfor app_id:foot state:minimized
     kill -0 "$terminal"
     wlrctl toplevel close app_id:foot
@@ -205,6 +206,18 @@ PYTHON
     done
     if kill -0 "$terminal" 2>/dev/null || wlrctl toplevel find app_id:foot; then exit 1; fi
     echo 'OK     Taskbar restores and minimizes the same terminal, close removes it'
+    click_bar 288
+    timeout 15 wlrctl toplevel waitfor app_id:thunar state:active
+    wlrctl toplevel close app_id:thunar
+    timeout 10 wlrctl toplevel waitfor app_id:murshid state:active
+    # Pi Web's Linux handler hands the project path to xdg-open.
+    project=$(mktemp -d "$HOME/Pi Project.XXXXXX")
+    xdg-open "$project" >/dev/null 2>&1 &
+    timeout 15 wlrctl toplevel waitfor app_id:thunar "title:$(basename "$project") - Thunar" state:active
+    wlrctl toplevel close app_id:thunar
+    timeout 10 wlrctl toplevel waitfor app_id:murshid state:active
+    rmdir "$project"
+    echo 'OK     Files launcher and xdg-open both open Thunar'
     wlrctl toplevel minimize app_id:murshid 'title:Murshid OS'
     timeout 10 wlrctl toplevel waitfor app_id:murshid 'title:Murshid OS' state:unminimized
     echo 'OK     Desktop survives compositor minimize'

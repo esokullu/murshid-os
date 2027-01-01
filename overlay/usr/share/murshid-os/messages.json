@@ -41,7 +41,13 @@
     "download": "Downloading",
     "error": "Download or startup failed.",
     "pick": "Choose model",
-    "installInfo": "Opening the installer. Check the target disk and data to be erased before continuing."
+    "installInfo": "Opening the installer. Check the target disk and data to be erased before continuing.",
+    "shortcuts": "Learn the shortcuts",
+    "files": "Files",
+    "terminal": "Terminal",
+    "windows": "Switch windows",
+    "desktop": "Show desktop",
+    "layout": "Switch keyboard"
   },
   "tr": {
     "language": "Dil",
@@ -85,7 +91,13 @@
     "download": "İndiriliyor",
     "error": "İndirme veya başlatma başarısız oldu.",
     "pick": "Model seç",
-    "installInfo": "Kurulum sihirbazı açılıyor. Devam etmeden önce hedef diski ve silinecek verileri kontrol et."
+    "installInfo": "Kurulum sihirbazı açılıyor. Devam etmeden önce hedef diski ve silinecek verileri kontrol et.",
+    "shortcuts": "Kısayolları öğren",
+    "files": "Dosyalar",
+    "terminal": "Terminal",
+    "windows": "Pencere değiştir",
+    "desktop": "Masaüstünü göster",
+    "layout": "Klavye değiştir"
   },
   "de": {
     "language": "Sprache",
@@ -129,7 +141,13 @@
     "download": "Download läuft",
     "error": "Download oder Start fehlgeschlagen.",
     "pick": "Modell wählen",
-    "installInfo": "Prüfe vor der Installation das Ziellaufwerk und welche Daten gelöscht werden."
+    "installInfo": "Prüfe vor der Installation das Ziellaufwerk und welche Daten gelöscht werden.",
+    "shortcuts": "Tastenkürzel lernen",
+    "files": "Dateien",
+    "terminal": "Terminal",
+    "windows": "Fenster wechseln",
+    "desktop": "Desktop anzeigen",
+    "layout": "Tastaturlayout wechseln"
   },
   "fr": {
     "language": "Langue",
@@ -173,7 +191,13 @@
     "download": "Téléchargement",
     "error": "Échec du téléchargement ou du démarrage.",
     "pick": "Choisir un modèle",
-    "installInfo": "Vérifiez le disque cible et les données à effacer avant de continuer."
+    "installInfo": "Vérifiez le disque cible et les données à effacer avant de continuer.",
+    "shortcuts": "Découvrir les raccourcis",
+    "files": "Fichiers",
+    "terminal": "Terminal",
+    "windows": "Changer de fenêtre",
+    "desktop": "Afficher le bureau",
+    "layout": "Changer de clavier"
   },
   "es": {
     "language": "Idioma",
@@ -217,7 +241,13 @@
     "download": "Descargando",
     "error": "Error al descargar o iniciar.",
     "pick": "Elegir modelo",
-    "installInfo": "Revisa el disco de destino y los datos que se borrarán antes de continuar."
+    "installInfo": "Revisa el disco de destino y los datos que se borrarán antes de continuar.",
+    "shortcuts": "Aprende los atajos",
+    "files": "Archivos",
+    "terminal": "Terminal",
+    "windows": "Cambiar de ventana",
+    "desktop": "Mostrar el escritorio",
+    "layout": "Cambiar de teclado"
   },
   "pt": {
     "language": "Idioma",
@@ -261,7 +291,13 @@
     "download": "Baixando",
     "error": "Falha ao baixar ou iniciar.",
     "pick": "Escolher modelo",
-    "installInfo": "Confira o disco de destino e os dados que serão apagados antes de continuar."
+    "installInfo": "Confira o disco de destino e os dados que serão apagados antes de continuar.",
+    "shortcuts": "Aprenda os atalhos",
+    "files": "Arquivos",
+    "terminal": "Terminal",
+    "windows": "Alternar janelas",
+    "desktop": "Mostrar área de trabalho",
+    "layout": "Alternar teclado"
   },
   "it": {
     "language": "Lingua",
@@ -305,7 +341,13 @@
     "download": "Download in corso",
     "error": "Download o avvio non riuscito.",
     "pick": "Scegli modello",
-    "installInfo": "Controlla il disco di destinazione e i dati che verranno eliminati prima di continuare."
+    "installInfo": "Controlla il disco di destinazione e i dati che verranno eliminati prima di continuare.",
+    "shortcuts": "Scopri le scorciatoie",
+    "files": "File",
+    "terminal": "Terminale",
+    "windows": "Cambia finestra",
+    "desktop": "Mostra desktop",
+    "layout": "Cambia tastiera"
   },
   "ar": {
     "language": "اللغة",
@@ -349,7 +391,13 @@
     "download": "جارٍ التنزيل",
     "error": "فشل التنزيل أو التشغيل.",
     "pick": "اختر نموذجًا",
-    "installInfo": "راجع القرص المستهدف والبيانات التي ستُحذف قبل المتابعة."
+    "installInfo": "راجع القرص المستهدف والبيانات التي ستُحذف قبل المتابعة.",
+    "shortcuts": "تعرّف على الاختصارات",
+    "files": "الملفات",
+    "terminal": "الطرفية",
+    "windows": "تبديل النوافذ",
+    "desktop": "إظهار سطح المكتب",
+    "layout": "تبديل لوحة المفاتيح"
   },
   "fa": {
     "language": "زبان",
@@ -393,7 +441,13 @@
     "download": "در حال دانلود",
     "error": "دانلود یا اجرا ناموفق بود.",
     "pick": "انتخاب مدل",
-    "installInfo": "پیش از ادامه، دیسک مقصد و داده‌هایی را که پاک می‌شوند بررسی کنید."
+    "installInfo": "پیش از ادامه، دیسک مقصد و داده‌هایی را که پاک می‌شوند بررسی کنید.",
+    "shortcuts": "میانبرها را یاد بگیرید",
+    "files": "فایل‌ها",
+    "terminal": "پایانه",
+    "windows": "تغییر پنجره",
+    "desktop": "نمایش میزکار",
+    "layout": "تغییر صفحه‌کلید"
   },
   "he": {
     "language": "שפה",
@@ -437,7 +491,13 @@
     "download": "בהורדה",
     "error": "ההורדה או ההפעלה נכשלה.",
     "pick": "בחירת מודל",
-    "installInfo": "לפני ההמשך בדקו את כונן היעד ואת הנתונים שיימחקו."
+    "installInfo": "לפני ההמשך בדקו את כונן היעד ואת הנתונים שיימחקו.",
+    "shortcuts": "הכרת קיצורי המקשים",
+    "files": "קבצים",
+    "terminal": "מסוף",
+    "windows": "מעבר בין חלונות",
+    "desktop": "הצגת שולחן העבודה",
+    "layout": "החלפת מקלדת"
   },
   "az": {
     "language": "Dil",
@@ -481,7 +541,13 @@
     "download": "Endirilir",
     "error": "Endirmək və ya başlatmaq alınmadı.",
     "pick": "Model seç",
-    "installInfo": "Davam etməzdən əvvəl hədəf diski və silinəcək məlumatları yoxlayın."
+    "installInfo": "Davam etməzdən əvvəl hədəf diski və silinəcək məlumatları yoxlayın.",
+    "shortcuts": "Qısayolları öyrən",
+    "files": "Fayllar",
+    "terminal": "Terminal",
+    "windows": "Pəncərəni dəyiş",
+    "desktop": "İş masasını göstər",
+    "layout": "Klaviaturanı dəyiş"
   },
   "ku": {
     "language": "Ziman",
@@ -525,7 +591,13 @@
     "download": "Tê daxistin",
     "error": "Daxistin an destpêkirin bi ser neket.",
     "pick": "Modelê hilbijêre",
-    "installInfo": "Berî berdewamkirinê dîska armanc û daneyên ku dê bên jêbirin kontrol bike."
+    "installInfo": "Berî berdewamkirinê dîska armanc û daneyên ku dê bên jêbirin kontrol bike.",
+    "shortcuts": "Kurterêyan hîn bibe",
+    "files": "Pel",
+    "terminal": "Termînal",
+    "windows": "Paceyê biguherîne",
+    "desktop": "Sermaseyê nîşan bide",
+    "layout": "Klavye biguherîne"
   },
   "zh": {
     "language": "语言",
@@ -569,7 +641,13 @@
     "download": "正在下载",
     "error": "下载或启动失败。",
     "pick": "选择模型",
-    "installInfo": "继续前请确认目标磁盘和将要删除的数据。"
+    "installInfo": "继续前请确认目标磁盘和将要删除的数据。",
+    "shortcuts": "了解快捷键",
+    "files": "文件",
+    "terminal": "终端",
+    "windows": "切换窗口",
+    "desktop": "显示桌面",
+    "layout": "切换键盘布局"
   },
   "zh-Hant": {
     "language": "語言",
@@ -613,7 +691,13 @@
     "download": "正在下載",
     "error": "下載或啟動失敗。",
     "pick": "選擇模型",
-    "installInfo": "繼續前請確認目標磁碟和將刪除的資料。"
+    "installInfo": "繼續前請確認目標磁碟和將刪除的資料。",
+    "shortcuts": "認識快速鍵",
+    "files": "檔案",
+    "terminal": "終端機",
+    "windows": "切換視窗",
+    "desktop": "顯示桌面",
+    "layout": "切換鍵盤配置"
   },
   "ja": {
     "language": "言語",
@@ -657,7 +741,13 @@
     "download": "ダウンロード中",
     "error": "ダウンロードまたは起動に失敗しました。",
     "pick": "モデルを選択",
-    "installInfo": "続行する前に対象ディスクと削除されるデータを確認してください。"
+    "installInfo": "続行する前に対象ディスクと削除されるデータを確認してください。",
+    "shortcuts": "ショートカットを覚える",
+    "files": "ファイル",
+    "terminal": "端末",
+    "windows": "ウィンドウを切り替える",
+    "desktop": "デスクトップを表示",
+    "layout": "キーボードを切り替える"
   },
   "ko": {
     "language": "언어",
@@ -701,7 +791,13 @@
     "download": "다운로드 중",
     "error": "다운로드 또는 시작에 실패했습니다.",
     "pick": "모델 선택",
-    "installInfo": "계속하기 전에 대상 디스크와 삭제할 데이터를 확인하세요."
+    "installInfo": "계속하기 전에 대상 디스크와 삭제할 데이터를 확인하세요.",
+    "shortcuts": "단축키 알아보기",
+    "files": "파일",
+    "terminal": "터미널",
+    "windows": "창 전환",
+    "desktop": "바탕 화면 보기",
+    "layout": "키보드 전환"
   },
   "ru": {
     "language": "Язык",
@@ -745,7 +841,13 @@
     "download": "Загрузка",
     "error": "Не удалось скачать или запустить модель.",
     "pick": "Выберите модель",
-    "installInfo": "Перед продолжением проверьте целевой диск и данные, которые будут удалены."
+    "installInfo": "Перед продолжением проверьте целевой диск и данные, которые будут удалены.",
+    "shortcuts": "Изучить сочетания клавиш",
+    "files": "Файлы",
+    "terminal": "Терминал",
+    "windows": "Переключить окно",
+    "desktop": "Показать рабочий стол",
+    "layout": "Сменить раскладку"
   },
   "uk": {
     "language": "Мова",
@@ -789,7 +891,13 @@
     "download": "Завантаження",
     "error": "Помилка завантаження або запуску.",
     "pick": "Виберіть модель",
-    "installInfo": "Перевірте цільовий диск і дані, які буде видалено."
+    "installInfo": "Перевірте цільовий диск і дані, які буде видалено.",
+    "shortcuts": "Вивчити комбінації клавіш",
+    "files": "Файли",
+    "terminal": "Термінал",
+    "windows": "Перемкнути вікно",
+    "desktop": "Показати стільницю",
+    "layout": "Змінити розкладку"
   },
   "bg": {
     "language": "Език",
@@ -833,7 +941,13 @@
     "download": "Изтегляне",
     "error": "Неуспешно изтегляне или стартиране.",
     "pick": "Избор на модел",
-    "installInfo": "Проверете целевия диск и данните за изтриване, преди да продължите."
+    "installInfo": "Проверете целевия диск и данните за изтриване, преди да продължите.",
+    "shortcuts": "Научете клавишните комбинации",
+    "files": "Файлове",
+    "terminal": "Терминал",
+    "windows": "Смяна на прозореца",
+    "desktop": "Показване на работния плот",
+    "layout": "Смяна на подредбата"
   },
   "pl": {
     "language": "Język",
@@ -877,7 +991,13 @@
     "download": "Pobieranie",
     "error": "Błąd pobierania lub uruchamiania.",
     "pick": "Wybierz model",
-    "installInfo": "Przed kontynuowaniem sprawdź dysk docelowy i dane do usunięcia."
+    "installInfo": "Przed kontynuowaniem sprawdź dysk docelowy i dane do usunięcia.",
+    "shortcuts": "Poznaj skróty klawiszowe",
+    "files": "Pliki",
+    "terminal": "Terminal",
+    "windows": "Przełącz okna",
+    "desktop": "Pokaż pulpit",
+    "layout": "Zmień układ klawiatury"
   },
   "ro": {
     "language": "Limbă",
@@ -921,7 +1041,13 @@
     "download": "Se descarcă",
     "error": "Descărcarea sau pornirea a eșuat.",
     "pick": "Alege modelul",
-    "installInfo": "Verifică discul țintă și datele care vor fi șterse înainte de a continua."
+    "installInfo": "Verifică discul țintă și datele care vor fi șterse înainte de a continua.",
+    "shortcuts": "Învață comenzile rapide",
+    "files": "Fișiere",
+    "terminal": "Terminal",
+    "windows": "Schimbă fereastra",
+    "desktop": "Arată desktopul",
+    "layout": "Schimbă tastatura"
   },
   "el": {
     "language": "Γλώσσα",
@@ -965,7 +1091,13 @@
     "download": "Λήψη",
     "error": "Αποτυχία λήψης ή εκκίνησης.",
     "pick": "Επιλογή μοντέλου",
-    "installInfo": "Ελέγξτε τον δίσκο προορισμού και τα δεδομένα που θα διαγραφούν."
+    "installInfo": "Ελέγξτε τον δίσκο προορισμού και τα δεδομένα που θα διαγραφούν.",
+    "shortcuts": "Μάθε τις συντομεύσεις",
+    "files": "Αρχεία",
+    "terminal": "Τερματικό",
+    "windows": "Αλλαγή παραθύρου",
+    "desktop": "Εμφάνιση επιφάνειας εργασίας",
+    "layout": "Αλλαγή πληκτρολογίου"
   },
   "ka": {
     "language": "ენა",
@@ -1009,7 +1141,13 @@
     "download": "იტვირთება",
     "error": "ჩამოტვირთვა ან გაშვება ვერ მოხერხდა.",
     "pick": "მოდელის არჩევა",
-    "installInfo": "გაგრძელებამდე შეამოწმეთ სამიზნე დისკი და წასაშლელი მონაცემები."
+    "installInfo": "გაგრძელებამდე შეამოწმეთ სამიზნე დისკი და წასაშლელი მონაცემები.",
+    "shortcuts": "გაეცანი მალსახმობებს",
+    "files": "ფაილები",
+    "terminal": "ტერმინალი",
+    "windows": "ფანჯრის შეცვლა",
+    "desktop": "სამუშაო მაგიდის ჩვენება",
+    "layout": "კლავიატურის შეცვლა"
   },
   "nl": {
     "language": "Taal",
@@ -1053,7 +1191,13 @@
     "download": "Downloaden",
     "error": "Downloaden of starten mislukt.",
     "pick": "Model kiezen",
-    "installInfo": "Controleer de doelschijf en de te wissen gegevens voordat je verdergaat."
+    "installInfo": "Controleer de doelschijf en de te wissen gegevens voordat je verdergaat.",
+    "shortcuts": "Leer de sneltoetsen",
+    "files": "Bestanden",
+    "terminal": "Terminal",
+    "windows": "Van venster wisselen",
+    "desktop": "Bureaublad tonen",
+    "layout": "Toetsenbord wisselen"
   },
   "id": {
     "language": "Bahasa",
@@ -1097,7 +1241,13 @@
     "download": "Mengunduh",
     "error": "Gagal mengunduh atau menjalankan model.",
     "pick": "Pilih model",
-    "installInfo": "Periksa disk tujuan dan data yang akan dihapus sebelum melanjutkan."
+    "installInfo": "Periksa disk tujuan dan data yang akan dihapus sebelum melanjutkan.",
+    "shortcuts": "Pelajari pintasan",
+    "files": "Berkas",
+    "terminal": "Terminal",
+    "windows": "Beralih jendela",
+    "desktop": "Tampilkan desktop",
+    "layout": "Ganti papan ketik"
   },
   "ms": {
     "language": "Bahasa",
@@ -1141,7 +1291,13 @@
     "download": "Memuat turun",
     "error": "Gagal memuat turun atau memulakan model.",
     "pick": "Pilih model",
-    "installInfo": "Semak cakera sasaran dan data yang akan dipadam sebelum meneruskan."
+    "installInfo": "Semak cakera sasaran dan data yang akan dipadam sebelum meneruskan.",
+    "shortcuts": "Pelajari pintasan",
+    "files": "Fail",
+    "terminal": "Terminal",
+    "windows": "Tukar tetingkap",
+    "desktop": "Tunjukkan desktop",
+    "layout": "Tukar papan kekunci"
   },
   "vi": {
     "language": "Ngôn ngữ",
@@ -1185,7 +1341,13 @@
     "download": "Đang tải xuống",
     "error": "Không thể tải hoặc khởi động.",
     "pick": "Chọn mô hình",
-    "installInfo": "Kiểm tra ổ đĩa đích và dữ liệu sẽ bị xóa trước khi tiếp tục."
+    "installInfo": "Kiểm tra ổ đĩa đích và dữ liệu sẽ bị xóa trước khi tiếp tục.",
+    "shortcuts": "Tìm hiểu phím tắt",
+    "files": "Tệp",
+    "terminal": "Thiết bị đầu cuối",
+    "windows": "Chuyển cửa sổ",
+    "desktop": "Hiện màn hình nền",
+    "layout": "Đổi bàn phím"
   },
   "fil": {
     "language": "Wika",
@@ -1229,7 +1391,13 @@
     "download": "Dina-download",
     "error": "Hindi ma-download o masimulan ang modelo.",
     "pick": "Pumili ng modelo",
-    "installInfo": "Suriin ang target na disk at ang data na mabubura bago magpatuloy."
+    "installInfo": "Suriin ang target na disk at ang data na mabubura bago magpatuloy.",
+    "shortcuts": "Alamin ang mga shortcut",
+    "files": "Mga file",
+    "terminal": "Terminal",
+    "windows": "Lumipat ng window",
+    "desktop": "Ipakita ang desktop",
+    "layout": "Magpalit ng keyboard"
   },
   "th": {
     "language": "ภาษา",
@@ -1273,7 +1441,13 @@
     "download": "กำลังดาวน์โหลด",
     "error": "ดาวน์โหลดหรือเริ่มโมเดลไม่สำเร็จ",
     "pick": "เลือกโมเดล",
-    "installInfo": "ตรวจสอบดิสก์ปลายทางและข้อมูลที่จะถูกลบก่อนดำเนินการต่อ"
+    "installInfo": "ตรวจสอบดิสก์ปลายทางและข้อมูลที่จะถูกลบก่อนดำเนินการต่อ",
+    "shortcuts": "เรียนรู้แป้นพิมพ์ลัด",
+    "files": "ไฟล์",
+    "terminal": "เทอร์มินัล",
+    "windows": "สลับหน้าต่าง",
+    "desktop": "แสดงเดสก์ท็อป",
+    "layout": "สลับแป้นพิมพ์"
   },
   "hi": {
     "language": "भाषा",
@@ -1317,7 +1491,13 @@
     "download": "डाउनलोड हो रहा है",
     "error": "डाउनलोड या शुरुआत विफल रही।",
     "pick": "मॉडल चुनें",
-    "installInfo": "आगे बढ़ने से पहले चुनी गई डिस्क और मिटाए जाने वाले डेटा की जाँच करें।"
+    "installInfo": "आगे बढ़ने से पहले चुनी गई डिस्क और मिटाए जाने वाले डेटा की जाँच करें।",
+    "shortcuts": "शॉर्टकट सीखें",
+    "files": "फ़ाइलें",
+    "terminal": "टर्मिनल",
+    "windows": "विंडो बदलें",
+    "desktop": "डेस्कटॉप दिखाएँ",
+    "layout": "कीबोर्ड बदलें"
   },
   "bn": {
     "language": "ভাষা",
@@ -1361,6 +1541,12 @@
     "download": "ডাউনলোড হচ্ছে",
     "error": "ডাউনলোড বা চালু করা যায়নি।",
     "pick": "মডেল বেছে নিন",
-    "installInfo": "এগিয়ে যাওয়ার আগে গন্তব্য ডিস্ক এবং যে তথ্য মুছে যাবে তা যাচাই করুন।"
+    "installInfo": "এগিয়ে যাওয়ার আগে গন্তব্য ডিস্ক এবং যে তথ্য মুছে যাবে তা যাচাই করুন।",
+    "shortcuts": "শর্টকাট শিখুন",
+    "files": "ফাইল",
+    "terminal": "টার্মিনাল",
+    "windows": "উইন্ডো বদলান",
+    "desktop": "ডেস্কটপ দেখান",
+    "layout": "কীবোর্ড বদলান"
   }
 }

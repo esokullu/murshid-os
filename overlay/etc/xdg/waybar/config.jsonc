@@ -3,23 +3,26 @@
   "position": "top",
   "height": 36,
   "spacing": 3,
-  "modules-left": ["custom/brand", "custom/hermes", "custom/pi-web", "custom/terminal", "wlr/taskbar"],
+  "modules-left": ["custom/brand", "custom/hermes", "custom/pi-web", "custom/files", "custom/terminal", "wlr/taskbar"],
   "modules-right": ["custom/keyboard", "tray", "network", "pulseaudio", "clock", "custom/power"],
   "custom/brand": {
     "format": "Murshid OS", "on-click": "murshid-os-start --welcome",
-    "on-click-right": "murshid-os-focus",
+    "on-click-right": "murshid-os-shortcuts --tip desktop & exec murshid-os-focus",
     "tooltip-format": "Open Welcome in a new tab\nRight-click to show desktop   Ctrl + Alt + B"
   },
   "custom/hermes": {
     "exec": "murshid-os-hermes --status", "signal": 8, "interval": "once", "exec-on-event": false,
-    "on-click": "murshid-os-hermes", "tooltip-format": "Open Hermes   Alt + H"
+    "on-click": "murshid-os-shortcuts --tip Hermes & exec murshid-os-hermes", "tooltip-format": "Open Hermes   Alt + H"
   },
   "custom/pi-web": {
-    "format": "Pi Web", "on-click": "murshid-os-start --pi-web",
+    "format": "Pi Web", "on-click": "murshid-os-shortcuts --tip 'Pi Web' & exec murshid-os-start --pi-web",
     "tooltip-format": "Open Pi Web   Alt + P"
   },
+  "custom/files": {
+    "format": "", "on-click": "murshid-os-shortcuts --tip files & exec thunar", "tooltip-format": "Files   Super + E"
+  },
   "custom/terminal": {
-    "format": "", "on-click": "foot", "tooltip-format": "New terminal   Alt + T"
+    "format": "", "on-click": "murshid-os-shortcuts --tip terminal & exec foot", "tooltip-format": "New terminal   Alt + T"
   },
   "wlr/taskbar": {
     "all-outputs": true, "ignore-list": ["Murshid OS"],
@@ -28,7 +31,7 @@
   },
   "custom/keyboard": {
     "exec": "murshid-os-keyboard --status", "signal": 9, "interval": "once",
-    "on-click": "murshid-os-keyboard", "on-click-right": "murshid-os-keyboard --next",
+    "on-click": "murshid-os-keyboard", "on-click-right": "murshid-os-shortcuts --tip layout & exec murshid-os-keyboard --next",
     "tooltip-format": "Keyboard   Super + Space"
   },
   "tray": {"icon-size": 18, "spacing": 10, "show-passive-items": true},

@@ -18,11 +18,16 @@ if [ "$ARCH" = amd64 ]; then
     chmod 440 rootfs/etc/sudoers.d/murshid-installer
 fi
 test -x rootfs/usr/local/bin/murshid-os-start
+test -x rootfs/usr/local/bin/murshid-os-shortcuts
 test -x rootfs/usr/local/lib/murshid-os/companion-menu
 test -f rootfs/usr/lib/*-linux-gnu/girepository-1.0/GtkLayerShell-0.1.typelib
 test -s rootfs/usr/share/icons/hicolor/512x512/apps/murshid.png
 test -x rootfs/usr/local/bin/pi
 test -x rootfs/usr/local/bin/pi-web
+test -x rootfs/usr/bin/thunar
+test -x rootfs/usr/bin/file
+test -x rootfs/usr/bin/gio
+test -s rootfs/usr/share/applications/thunar.desktop
 test -x rootfs/usr/bin/rg
 test -x rootfs/usr/bin/fdfind
 test "$(dpkg-query --admindir=/rootfs/var/lib/dpkg -W -f='${Version}' labwc)" = '0.8.3-1+murshidos1'

@@ -50,6 +50,9 @@ async function test(browser) {
   assert.deepEqual(await page.locator('#language option').evaluateAll(
     opts => opts.slice(0,2).map(o => o.value)), ['en','zh_CN']);
   assert.deepEqual(actions,[]);
+  await click('shortcuts');
+  await page.waitForFunction(() => !document.querySelector('#shortcuts').disabled);
+  assert.deepEqual(actions.pop(),{action:'shortcuts'});
   await page.selectOption('#language','tr');
   await page.getByText('Murshid OS’a hoş geldin').waitFor();
   await page.selectOption('#keyboard','tr');
@@ -60,6 +63,7 @@ async function test(browser) {
   for (const action of ['compass','add','install','skip','open']) await click(action);
   const computer = page.locator('[data-action=computer]');
   const other = page.getByRole('radio',{name:'other'});
+  await page.locator('#shortcuts').waitFor({state:'hidden'});
   assert.ok(await computer.isDisabled());
   await page.locator('#model-list label').first().click({position:{x:110,y:22}});
   assert.ok(await computer.isEnabled());
@@ -116,6 +120,7 @@ async function test(browser) {
     await page.locator('#title').getByText(t.welcome,{exact:true}).waitFor();
     assert.equal(await page.locator('html').getAttribute('dir'),['ar','fa','he'].includes(code)?'rtl':'ltr');
     assert.equal(await page.locator('[data-action=add] strong').textContent(),t.add);
+    assert.equal(await page.locator('#shortcuts [data-t]').textContent(),t.shortcuts);
     await click('open');
     await page.locator('#title').getByText(t.choose,{exact:true}).waitFor();
     assert.equal(await page.locator('[data-action=personal] strong').textContent(),t.own);
