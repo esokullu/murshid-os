@@ -22,7 +22,13 @@ cp rootfs/boot/initrd.img-* iso/live/initrd.img
 case "$ARCH" in
   arm64) test -f /rootfs/boot/vmlinuz-*-arm64
          sed -i 's/ttyS0/ttyAMA0/g' iso/boot/grub/grub.cfg ;;
-  amd64) test -f /rootfs/boot/vmlinuz-*-amd64 ;;
+  amd64) test -f /rootfs/boot/vmlinuz-*-amd64
+         for family in amdgpu i915 xe nvidia; do
+             if [ -z "$(find "/rootfs/usr/lib/firmware/$family" -type f -print -quit)" ]; then
+                 echo "Missing $family firmware. Run a full amd64 build." >&2
+                 exit 1
+             fi
+         done ;;
   *) exit 2 ;;
 esac
 mksquashfs /rootfs /iso/live/filesystem.squashfs -noappend -comp zstd -Xcompression-level 4 -processors 6 -no-progress -e boot

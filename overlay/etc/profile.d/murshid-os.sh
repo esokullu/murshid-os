@@ -11,6 +11,33 @@ if [ "$(id -un)" = murshid-os ] && [ "$(tty 2>/dev/null)" = /dev/tty1 ] && [ -z 
     fi
     printf '\033[2J\033[H\n      Murshid OS     /     Starting your live session…\n'
     mkdir -p "$HOME/.config"
+    # Real GPUs may still be loading firmware when tty1 opens.
+    attempts=0
+    if [ "$(uname -m)" = x86_64 ]; then
+        while ! ls /dev/dri/card[0-9]* >/dev/null 2>&1 && [ "$attempts" -lt 50 ]; do
+            sleep 0.2
+            attempts=$((attempts + 1))
+        done
+        if [ "$attempts" -eq 50 ]; then
+            printf 'No DRM card after 10 seconds. Opening the debug session.\n'
+        fi
+    fi
+    if [ "$attempts" -eq 50 ] || grep -qw 'murshid-os.debug' /proc/cmdline; then
+        log="${XDG_RUNTIME_DIR:-$HOME}/murshid-os-desktop.log"
+        if [ ! -e "$log" ]; then
+            {
+                if command -v lspci >/dev/null; then
+                    lspci -nnk | grep -A3 -Ei 'VGA compatible|3D controller|Display controller'
+                fi
+                ls -l /dev/dri /sys/class/drm
+                dbus-run-session -- labwc
+            } 2>&1 | tee "$log"
+            printf '\nMurshid OS desktop ended once. Its full log is above and in %s\n' "$log"
+        else
+            printf '\nMurshid OS debug shell. The desktop already ran this boot; its log is %s\n' "$log"
+        fi
+        exec bash
+    fi
     if [ -S "$XDG_RUNTIME_DIR/bus" ]; then
         export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
         exec labwc >"$XDG_RUNTIME_DIR/desktop.log" 2>&1

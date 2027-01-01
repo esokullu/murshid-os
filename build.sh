@@ -89,6 +89,10 @@ docker cp "$cache/webbrain-companion-$arch" "$guest:/usr/local/bin/webbrain-comp
 docker exec -e DEBIAN_FRONTEND=noninteractive "$guest" sh -ec '
     apt-get update
     apt-get -o Acquire::Retries=3 install -y --no-install-recommends /tmp/murshid-labwc.deb $(cat /tmp/packages.list)'
+if [ "$arch" = amd64 ]; then
+    docker cp packages-amd64.list "$guest:/tmp/"
+    docker exec -i -e DEBIAN_FRONTEND=noninteractive "$guest" sh <scripts/install-amd64-hardware
+fi
 deb=/tmp/murshid.deb
 if [ "$arch" = arm64 ]; then
     docker cp "$cache/electron-linux-arm64.zip" "$guest:/tmp/electron-linux-arm64.zip"

@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Rebuild the amd64 ISO from the current overlay, iso skeleton and USB init scripts.
+# Reuses the guest rootfs baked into the last released image instead of running a full build.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+arch=${ARCH:-amd64}
+test "$arch" = amd64 || { echo "repack-iso supports amd64 only" >&2; exit 2; }
+image=murshid-os-0.1-amd64.iso
+base=debian:trixie-slim@sha256:faa19aad47c2bab02ff384beff2e98af8a452d6a089015a639b502e123d48979
+log=.work/repack-amd64.log
+command -v docker >/dev/null
+docker info >/dev/null
+mkdir -p .work output
+packer=$(docker run --rm -d "$base" sleep infinity)
+cleanup() { docker stop -t 1 "$packer" >/dev/null || :; }
+trap cleanup EXIT
+docker cp "output/$image" "$packer:/tmp/old.iso"
+docker exec -e DEBIAN_FRONTEND=noninteractive "$packer" sh -ec '
+    if [ "$(dpkg --print-architecture)" != "amd64" ]; then dpkg --add-architecture amd64; fi
+    apt-get update
+    apt-get install -y --no-install-recommends squashfs-tools xorriso grub-common grub2-common mtools dosfstools cpio kmod xz-utils zstd libarchive-tools
+    cd /tmp
+    apt-get download grub-efi-amd64-bin:amd64 grub-pc-bin:amd64 busybox-static:amd64
+    dpkg-deb -x /tmp/busybox-static*.deb /tmp/static
+    for f in /tmp/grub*.deb; do dpkg-deb -x "$f" /; done
+    bsdtar -xf /tmp/old.iso -C /tmp 'live/vmlinuz' 'live/initrd.img' 'live/filesystem.squashfs'
+    unsquashfs -no-progress -d /rootfs /tmp/live/filesystem.squashfs
+    k=$(basename /rootfs/usr/lib/modules/*)
+    case "$k" in *-amd64) ;; *) echo "Unexpected module directory $k" >&2; exit 1 ;; esac
+    mkdir -p /rootfs/boot
+    cp /tmp/live/vmlinuz "/rootfs/boot/vmlinuz-$k"
+    cp /tmp/live/initrd.img "/rootfs/boot/initrd.img-$k"'
+docker cp scripts/pack "$packer:/tmp/pack"
+COPYFILE_DISABLE=1 tar -cf - overlay iso usb scripts/usb-initrd |
+    docker exec -i -e ARCH="$arch" "$packer" /tmp/pack >"$log" 2>&1 || { tail -30 "$log"; exit 1; }
+tail -10 "$log"
+docker cp "$packer:/murshid-os.iso" "output/$image.next"
+mv "output/$image.next" "output/$image"
+(cd output && shasum -a 256 "$image" >SHA256SUMS)
+printf 'Wrote output/%s\n' "$image"

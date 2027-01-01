@@ -1,0 +1,6 @@
+#!/bin/sh
+set -eu
+test "$(dpkg --print-architecture)" = amd64
+sed -i 's/^Components: main$/Components: main non-free-firmware/' /etc/apt/sources.list.d/debian.sources
+apt-get update
+apt-get -o Acquire::Retries=3 install -y --no-install-recommends $(cat /tmp/packages-amd64.list)
